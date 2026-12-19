@@ -61,6 +61,15 @@ function current_user(): ?array
     }
     unset($user['account_status'], $user['last_seen_at']);
 
+    // Admin accounts are always on the paid admin plan (checked once per sign-in).
+    if ($user['is_admin'] && ($_SESSION['_admin_plan_ok'] ?? null) !== (int) $user['id']) {
+        try {
+            (new App\Services\AdminAccountService($pdo))->ensureAdminPlan((int) $user['id']);
+            $_SESSION['_admin_plan_ok'] = (int) $user['id'];
+        } catch (Throwable) {
+        }
+    }
+
     return $user;
 }
 

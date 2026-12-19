@@ -303,76 +303,12 @@
             <dl class="settings-list">
                 <dt>Status</dt><dd><span class="health-dot <?= $info['offline'] ? 'health-black' : 'health-dark-green' ?>"></span> <?= $info['offline'] ? 'Offline since ' . e((string) $info['offline_since']) . ' UTC' : 'Online' ?></dd>
                 <dt>Last updated</dt><dd><?= $info['last_update'] !== null ? e($info['last_update']['deployed_at']) . ' UTC · version <code>' . e($info['last_update']['commit']) . '</code>' : 'Not recorded yet' ?></dd>
-                <dt>Updates</dt><dd><?= $info['can_update'] ? 'From GitHub (token set), or from builder.onsloai.com' : 'From builder.onsloai.com: Update Live Site tab' ?></dd>
+                <dt>Updates</dt><dd>From builder.onsloai.com: Update on the System Overview</dd>
                 <dt>Website address</dt><dd><?= e($info['app_url'] !== '' ? $info['app_url'] : 'APP_URL not set') ?></dd>
                 <dt>Debug mode</dt><dd><?= $info['debug'] ? 'On (turn off before launch)' : 'Off' ?></dd>
             </dl>
-            <p><a class="button" href="/admin?section=overview#website-status">Go offline / online</a> <a class="button" href="/admin/settings?tab=update">Update live site from builder</a></p>
+            <p><a class="button" href="/admin?section=overview#website-status">Go offline / online, or Update</a></p>
         </div>
-    </section>
-<?php elseif ($tab === 'update' && $publish !== null): ?>
-<?php $pending = $publish['changed'] + $publish['added']; $pendingMigrations = count($publish['migrations']); ?>
-    <section class="admin-panel site-update-card" id="site-update" aria-labelledby="site-update-title">
-        <div class="site-update-head">
-            <div>
-                <h2 id="site-update-title" class="ui-h2">Update the live site</h2>
-                <p class="field-hint">Brings <strong>www.onsloai.com</strong> up to date with this site: first its database updates, then this site's code. The live site's settings, data and member files are kept, and the previous version is saved first.</p>
-            </div>
-            <?php if ($publish['enabled'] && $pinIsSet): ?>
-                <form method="post" action="/admin/publish" data-pin
-                      data-confirm="<?= e($pending > 0 || $pendingMigrations > 0 ? 'Update www.onsloai.com now?' . ($pendingMigrations > 0 ? ' ' . $pendingMigrations . ' database update' . ($pendingMigrations === 1 ? '' : 's') . ' will run first.' : '') . ($pending > 0 ? ' ' . $pending . ' changed file' . ($pending === 1 ? '' : 's') . ' will be copied.' : '') . ' Members will see the changes right away.' : 'The live site already matches this site. Check again?') ?>">
-                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                    <?= App\View\Ui::button('Update', ['type' => 'submit', 'variant' => 'primary', 'size' => 'lg', 'icon' => 'refresh']) ?>
-                </form>
-            <?php else: ?>
-                <?= App\View\Ui::button('Update', ['variant' => 'primary', 'size' => 'lg', 'icon' => 'refresh', 'attrs' => ['disabled' => true]]) ?>
-            <?php endif; ?>
-        </div>
-
-        <?php if ($publish['error'] !== null): ?>
-            <div class="ui-alert ui-accent-orange"><?= App\View\Ui::icon('alert-triangle') ?><span><?= e($publish['error']) ?></span></div>
-        <?php elseif (!$pinIsSet): ?>
-            <div class="ui-alert ui-accent-orange"><?= App\View\Ui::icon('alert-triangle') ?><span>Create your Admin PIN on the <a class="ui-link" href="/admin/settings?tab=security">Security</a> tab first. Update asks for it.</span></div>
-        <?php else: ?>
-            <div class="site-update-status">
-                <?php if ($pending > 0): ?>
-                    <?= App\View\Ui::badge($pending . ' file' . ($pending === 1 ? '' : 's') . ' differ from the live site', 'blue', true) ?>
-                <?php elseif ($pendingMigrations === 0 && $publish['database_error'] === null): ?>
-                    <?= App\View\Ui::badge('Live site matches this site', 'green', true) ?>
-                <?php endif; ?>
-                <?php if ($pendingMigrations > 0): ?>
-                    <?= App\View\Ui::badge($pendingMigrations . ' database update' . ($pendingMigrations === 1 ? '' : 's') . ' waiting', 'orange', true) ?>
-                <?php endif; ?>
-                <?php if (is_array($publish['live_info']) && isset($publish['live_info']['deployed_at'])): ?>
-                    <span class="field-hint">Live site last updated <?= e((string) $publish['live_info']['deployed_at']) ?> UTC.</span>
-                <?php endif; ?>
-            </div>
-            <?php if ($publish['database_error'] !== null): ?>
-                <div class="ui-alert ui-accent-orange"><?= App\View\Ui::icon('alert-triangle') ?><span><?= e($publish['database_error']) ?> Update won't run until this is fixed.</span></div>
-            <?php endif; ?>
-            <?php if ($publish['migrations'] !== []): ?>
-                <p class="field-hint">Database updates: <?= e(implode(', ', array_map(static fn (string $m): string => preg_replace('/\.php$/', '', $m), $publish['migrations']))) ?>. They only add tables and columns; a SQLite database is copied to the backup first.</p>
-            <?php endif; ?>
-            <?php if ($publish['files'] !== []): ?>
-                <ul class="ui-list site-update-commits" aria-label="Files that will be copied">
-                    <?php foreach (array_slice($publish['files'], 0, 8) as $file): ?>
-                        <li><div class="ui-list__item"><span class="ui-list__main"><span class="ui-list__title"><code><?= e($file) ?></code></span></span></div></li>
-                    <?php endforeach; ?>
-                    <?php if (count($publish['files']) > 8): ?>
-                        <li><div class="ui-list__item"><span class="ui-list__meta">and <?= count($publish['files']) - 8 ?> more</span></div></li>
-                    <?php endif; ?>
-                </ul>
-            <?php endif; ?>
-            <?php if ($publish['backups'] !== []): $last = $publish['backups'][0]; ?>
-                <div class="site-update-rollback">
-                    <span class="field-hint">Saved before the update on <?= e($last['created']) ?> UTC<?= $last['by'] !== '' ? ' by ' . e($last['by']) : '' ?>.</span>
-                    <form method="post" action="/admin/publish/rollback" data-pin data-confirm="Put back the code of www.onsloai.com from before the update on <?= e($last['created']) ?> UTC? Database updates stay in place; they only add, so the previous code works with them.">
-                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                        <?= App\View\Ui::button('Roll back', ['type' => 'submit', 'size' => 'sm', 'icon' => 'refresh']) ?>
-                    </form>
-                </div>
-            <?php endif; ?>
-        <?php endif; ?>
     </section>
 <?php else: ?>
     <section class="admin-panel settings-group">

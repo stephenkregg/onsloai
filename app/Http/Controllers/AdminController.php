@@ -32,7 +32,6 @@ final class AdminController
         'legal' => 'Terms & Privacy',
         'security' => 'Security',
         'website' => 'Website',
-        'update' => 'Update Live Site',
         'demo-users' => 'Demo Data',
     ];
 
@@ -148,6 +147,9 @@ final class AdminController
                     'can_update' => $status->canUpdate(),
                 ];
             })() : null,
+            // Update (builder.onsloai.com → www.onsloai.com) lives only here, on System Overview.
+            'publish' => $section === 'overview' ? \App\Services\SitePublishService::fromEnv(dirname(__DIR__, 3))->status() : null,
+            'isBuilder' => trim((string) \App\Support\Env::get('LIVE_SITE_PATH', '')) !== '',
             'user' => $admin,
             'sections' => self::SECTIONS,
             'section' => $section,
@@ -528,7 +530,7 @@ final class AdminController
         redirect('/admin?section=overview');
     }
 
-    /** Admin → Settings → Update Live Site (on builder.onsloai.com): copies the builder's code to www.onsloai.com. Super Admin + PIN. */
+    /** Admin → System Overview → Update (on builder.onsloai.com): copies the builder's code to www.onsloai.com. Super Admin + PIN. */
     public function publishBuilder(): void
     {
         $admin = $this->requireAdmin();
@@ -556,10 +558,10 @@ final class AdminController
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/admin/settings?tab=update');
+        redirect('/admin?section=overview#website-status');
     }
 
-    /** Admin → Settings → Update Live Site → Roll back: restores the live files saved by the last Update. Super Admin + PIN. */
+    /** Admin → System Overview → Roll back: restores the live files saved by the last Update. Super Admin + PIN. */
     public function rollbackPublish(): void
     {
         $admin = $this->requireAdmin();
@@ -574,7 +576,7 @@ final class AdminController
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/admin/settings?tab=update');
+        redirect('/admin?section=overview#website-status');
     }
 
     public function runTerminal(): void
@@ -703,7 +705,6 @@ final class AdminController
             'groupInfo' => $this->settingsGroupInfo($tab),
             'pinIsSet' => (new \App\Services\AdminPinService(app_db()))->isSet(),
             // Comparing the two sites reads every code file, so only on this tab.
-            'publish' => $tab === 'update' ? \App\Services\SitePublishService::fromEnv(dirname(__DIR__, 3))->status() : null,
             'flashMessage' => take_flash_message(),
         ]);
     }

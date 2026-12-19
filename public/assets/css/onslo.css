@@ -463,6 +463,11 @@ a.ui-list__item:hover .ui-list__title { color: var(--onslo-blue-ink); }
 .system-overview-item > span { grid-column: 1; overflow: hidden; color: var(--onslo-text-2); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .system-overview-item form, .system-overview-item > .button { grid-column: 2; grid-row: 1 / 4; margin: 0; }
 .system-overview .health-issues { margin: 0; }
+.system-overview-update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: -4px; }
+.system-overview-files { order: 2; flex-basis: 100%; font-size: 12.5px; }
+.system-overview-files summary { cursor: pointer; color: var(--onslo-accent, #2f8cff); }
+.system-overview-files ul { margin: 6px 0 0; padding-left: 18px; color: var(--onslo-text-2); }
+.system-overview-rollback { margin: 0 0 0 auto; }
 @media (max-width: 760px) { .system-overview-strip { grid-template-columns: minmax(0, 1fr); } .system-overview-head { flex-wrap: wrap; } }
 
 /* Settings → Update the live site (Super Admins) */

@@ -144,6 +144,7 @@ assertTrue(
         '033_storage_folder_permissions.php',
         '034_appzone_packages.php',
         '035_platform_shell.php',
+        '036_admin_accounts_paid.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );

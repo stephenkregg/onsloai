@@ -209,5 +209,23 @@ $crumbs = ShellContext::breadcrumbs($registry->get('onslo.messenger'), 'Compose 
 check(array_column($crumbs, 'label') === ['Home', 'Messenger', 'Compose message'] && $crumbs[2]['href'] === null && $crumbs[1]['href'] === '/messenger', 'Breadcrumbs show Home › App › Page');
 check(array_column(ShellContext::breadcrumbs($registry->get('onslo.dashboard'), 'Dashboard'), 'label') === ['Home', 'Dashboard'], 'Breadcrumbs skip a page title that repeats the app name');
 
+/* Admin accounts are paying accounts that can host a team ----------------------------- */
+$planOf = static fn (int $id): string => (string) $pdo->query('SELECT plan_key FROM memberships WHERE user_id = ' . $id)->fetchColumn();
+$adminId = (int) $admin['id'];
+$pdo->prepare("UPDATE memberships SET plan_key = 'free' WHERE user_id = ?")->execute([$adminId]);
+$teams = new App\Services\TeamService($pdo);
+check(!$teams->isPaidHost($adminId), 'An admin made from an ordinary sign-up starts on Free (as on the live site)');
+$migration = require dirname(__DIR__) . '/database/migrations/036_admin_accounts_paid.php';
+$migration($pdo);
+check($planOf($adminId) === 'admin' && $teams->isPaidHost($adminId), 'The database update puts every admin on the paid admin plan');
+check($teams->seatLimit($adminId) === 15 && (int) $pdo->query('SELECT quota_bytes FROM storage_accounts WHERE user_id = ' . $adminId)->fetchColumn() === 107374182400, 'Admins get 15 team seats and 100 GB');
+check((new App\Services\AdminAccountService($pdo))->ensureAdminPlan($adminId) === false, 'Checking again changes nothing');
+$memberId = (int) $registration->register('plain@example.test', 'Sample-Passw0rd-2026!', 'Pat', 'Plain', true)['id'];
+check($planOf($memberId) === 'free', 'Ordinary members are not moved onto the admin plan');
+$teams->ensurePaidTeam($adminId);
+$summary = $teams->summaryForUser($adminId);
+check($summary['canHost'] && $summary['teamActive'] && $summary['seatLimit'] === 15, 'The admin can host an active team');
+check((int) $pdo->query("SELECT COUNT(*) FROM memberships m JOIN membership_plans p ON p.plan_key = m.plan_key WHERE m.user_id = $adminId AND p.price_cents > 0")->fetchColumn() === 0, 'The admin plan never counts as revenue');
+
 exec('rm -rf ' . escapeshellarg($storageRoot));
 echo "All platform tests passed.\n";

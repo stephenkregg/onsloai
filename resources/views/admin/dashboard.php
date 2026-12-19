@@ -68,25 +68,76 @@
                             <button class="button button-small <?= $site['offline'] ? '' : 'button-danger' ?>" type="submit"><?= $site['offline'] ? 'Go online' : 'Go offline' ?></button>
                         </form>
                     </div>
+                    <?php
+                    $pending = $publish !== null ? $publish['changed'] + $publish['added'] : 0;
+                    $pendingMigrations = $publish !== null ? count($publish['migrations']) : 0;
+                    $liveInfo = $publish !== null && is_array($publish['live_info']) && isset($publish['live_info']['deployed_at']) ? $publish['live_info'] : null;
+                    $shownUpdate = $isBuilder ? $liveInfo : $lastUpdate;
+                    $shownAt = $shownUpdate !== null ? (int) strtotime($shownUpdate['deployed_at'] . ' UTC') : null;
+                    ?>
                     <div class="system-overview-item">
-                        <p class="eyebrow">LAST UPDATED</p>
-                        <?php if ($updatedAt !== null): ?>
-                            <strong><time datetime="<?= e(gmdate('c', $updatedAt)) ?>"><?= e(date('M j, Y g:i A', $updatedAt)) ?></time></strong>
-                            <span title="<?= e($lastUpdate['message']) ?>">Version <code><?= e(substr((string) $lastUpdate['commit'], 0, 7)) ?></code> · <?= e($lastUpdate['message']) ?></span>
+                        <p class="eyebrow"><?= $isBuilder ? 'LIVE SITE LAST UPDATED' : 'LAST UPDATED' ?></p>
+                        <?php if ($shownAt !== null): ?>
+                            <strong><time datetime="<?= e(gmdate('c', $shownAt)) ?>"><?= e(date('M j, Y g:i A', $shownAt)) ?></time></strong>
+                            <?php $shownCommit = substr((string) ($shownUpdate['commit'] ?? ''), 0, 7); ?>
+                            <span title="<?= e((string) ($shownUpdate['message'] ?? '')) ?>"><?= $shownCommit !== '' ? 'Version <code>' . e($shownCommit) . '</code>' . (isset($shownUpdate['message']) ? ' · ' : '') : '' ?><?= e((string) ($shownUpdate['message'] ?? '')) ?></span>
                         <?php else: ?>
                             <strong>Not recorded yet</strong>
                             <span>Shows after the next update</span>
                         <?php endif; ?>
-                        <?php if ($site['can_update']): ?>
-                            <form method="post" action="/admin/update" data-pin data-confirm="Update the website with the newest version from GitHub?">
+                        <?php if ($isBuilder && $publish['enabled'] && $pinIsSet && $publish['database_error'] === null): ?>
+                            <form method="post" action="/admin/publish" data-pin
+                                  data-confirm="<?= e($pending > 0 || $pendingMigrations > 0 ? 'Update www.onsloai.com now?' . ($pendingMigrations > 0 ? ' ' . $pendingMigrations . ' database update' . ($pendingMigrations === 1 ? '' : 's') . ' will run first.' : '') . ($pending > 0 ? ' ' . $pending . ' changed file' . ($pending === 1 ? '' : 's') . ' will be copied.' : '') . ' Members will see the changes right away.' : 'The live site already matches this site. Update anyway?') ?>">
                                 <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                                 <button class="button button-small" type="submit">Update</button>
                             </form>
-                        <?php else: ?>
-                            <a class="button button-small" href="/admin/settings?tab=update">Update</a>
+                        <?php elseif ($isBuilder): ?>
+                            <button class="button button-small" type="button" disabled>Update</button>
                         <?php endif; ?>
                     </div>
                 </div>
+
+                <?php if ($isBuilder): ?>
+                    <div class="system-overview-update">
+                        <?php if ($publish['error'] !== null): ?>
+                            <span class="field-hint"><?= e($publish['error']) ?></span>
+                        <?php elseif (!$pinIsSet): ?>
+                            <span class="field-hint">Create your Admin PIN on the <a href="/admin/settings?tab=security">Security</a> tab first. Update asks for it.</span>
+                        <?php elseif ($publish['database_error'] !== null): ?>
+                            <span class="field-hint"><?= e($publish['database_error']) ?> Update won't run until this is fixed.</span>
+                        <?php else: ?>
+                            <?php if ($pending > 0): ?>
+                                <?= App\View\Ui::badge($pending . ' file' . ($pending === 1 ? '' : 's') . ' to copy to www.onsloai.com', 'blue', true) ?>
+                            <?php endif; ?>
+                            <?php if ($pendingMigrations > 0): ?>
+                                <?= App\View\Ui::badge($pendingMigrations . ' database update' . ($pendingMigrations === 1 ? '' : 's') . ' waiting', 'orange', true) ?>
+                            <?php endif; ?>
+                            <?php if ($pending === 0 && $pendingMigrations === 0): ?>
+                                <?= App\View\Ui::badge('www.onsloai.com matches this site', 'green', true) ?>
+                            <?php endif; ?>
+                            <?php if ($publish['files'] !== [] || $publish['migrations'] !== []): ?>
+                                <details class="system-overview-files">
+                                    <summary>What Update will change</summary>
+                                    <?php if ($publish['migrations'] !== []): ?>
+                                        <p class="field-hint">Database updates (run first; a SQLite database is backed up): <?= e(implode(', ', array_map(static fn (string $m): string => preg_replace('/\.php$/', '', $m), $publish['migrations']))) ?></p>
+                                    <?php endif; ?>
+                                    <?php if ($publish['files'] !== []): ?>
+                                        <ul>
+                                            <?php foreach (array_slice($publish['files'], 0, 12) as $file): ?><li><code><?= e($file) ?></code></li><?php endforeach; ?>
+                                            <?php if (count($publish['files']) > 12): ?><li>and <?= count($publish['files']) - 12 ?> more</li><?php endif; ?>
+                                        </ul>
+                                    <?php endif; ?>
+                                </details>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                        <?php if ($publish['backups'] !== [] && $pinIsSet): $last = $publish['backups'][0]; ?>
+                            <form class="system-overview-rollback" method="post" action="/admin/publish/rollback" data-pin data-confirm="Put back the code of www.onsloai.com from before the update on <?= e($last['created']) ?> UTC? Database updates stay in place; they only add, so the previous code works with them.">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <button class="button button-small button-secondary" type="submit">Roll back</button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
 
                 <?php if ($health['issues'] !== []): ?>
                     <ul class="health-issues" id="health-issues">
@@ -131,7 +182,7 @@
                     </table>
                 </details>
                 <?php if (!$pinIsSet): ?>
-                    <p class="field-hint">Update asks for your Admin PIN. Create it on the <a href="/admin/settings?tab=security">Security</a> tab first.</p>
+                    <p class="field-hint">Update and Roll back ask for your Admin PIN. Create it on the <a href="/admin/settings?tab=security">Security</a> tab first.</p>
                 <?php endif; ?>
             </section>
 

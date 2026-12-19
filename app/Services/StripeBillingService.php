@@ -1561,7 +1561,7 @@ final class StripeBillingService
                  cancel_at_period_end = :cancel_at_period_end,
                  stripe_event_created = :event_created,
                  updated_at = :updated_at
-             WHERE user_id = :user_id'
+             WHERE user_id = :user_id AND plan_key <> \'admin\''
         );
         $statement->execute([
             'plan_key' => $plan['plan_key'],
