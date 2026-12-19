@@ -124,6 +124,15 @@ final class SystemHealthService
         if (!$claudeSaved) {
             $add(1, 'Assistant not set up', 'Add the Claude API key for the Assistant.', '/admin/settings?tab=launch', 'assistant');
         }
+        $resendSaved = false;
+        foreach ($this->integrations->statuses() as $provider) {
+            if ($provider['key'] === 'resend') {
+                $resendSaved = $provider['configured'];
+            }
+        }
+        if (!$resendSaved) {
+            $add(1, 'Email not set up', 'Team invitations and receipts can\'t be emailed until Resend is set up.', '/admin/settings?tab=launch', 'email');
+        }
 
         // Unread messages sent to admins.
         $oldestUnread = $this->oldestUnreadAdminMessageHours();

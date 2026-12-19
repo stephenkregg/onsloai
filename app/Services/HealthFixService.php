@@ -131,8 +131,9 @@ final class HealthFixService
 
             case 'stripe':
             case 'assistant':
-                $provider = $key === 'stripe' ? 'stripe' : 'claude';
-                $label = $key === 'stripe' ? 'Stripe' : 'Claude';
+            case 'email':
+                $provider = ['stripe' => 'stripe', 'assistant' => 'claude', 'email' => 'resend'][$key];
+                $label = ['stripe' => 'Stripe', 'assistant' => 'Claude', 'email' => 'Resend'][$key];
                 try {
                     $credentials = $this->integrations->requiredCredentials($provider);
                 } catch (\InvalidArgumentException $exception) {

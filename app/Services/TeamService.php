@@ -104,7 +104,7 @@ final class TeamService
             $memberCount = max(0, count($members) - 1);
             if ($team['role_key'] === 'host') {
                 $inviteStatement = $this->pdo->prepare(
-                    'SELECT id, email, created_at FROM team_invitations
+                    'SELECT id, email, created_at, emailed_at, email_status FROM team_invitations
                      WHERE team_id = :team_id ORDER BY created_at, id'
                 );
                 $inviteStatement->execute(['team_id' => $team['id']]);
@@ -225,7 +225,8 @@ final class TeamService
         (new CalendarService($this->pdo))->syncCalendar((int) $calendarId);
     }
 
-    public function invite(int $hostUserId, string $email): void
+    /** Creates the invitation and returns its id (the caller emails it with TeamInviteMailer). */
+    public function invite(int $hostUserId, string $email): int
     {
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) {
@@ -268,15 +269,18 @@ final class TeamService
                 throw new \InvalidArgumentException('An invitation for that email is already pending.');
             }
 
-            $this->pdo->prepare(
+            $isPostgres = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql';
+            $insert = $this->pdo->prepare(
                 'INSERT INTO team_invitations (team_id, email, invited_by, created_at)
-                 VALUES (:team_id, :email, :invited_by, :created_at)'
-            )->execute([
+                 VALUES (:team_id, :email, :invited_by, :created_at)' . ($isPostgres ? ' RETURNING id' : '')
+            );
+            $insert->execute([
                 'team_id' => $teamId,
                 'email' => $email,
                 'invited_by' => $hostUserId,
                 'created_at' => gmdate('Y-m-d H:i:s'),
             ]);
+            $invitationId = (int) ($isPostgres ? $insert->fetchColumn() : $this->pdo->lastInsertId());
             $this->pdo->commit();
         } catch (\Throwable $exception) {
             if ($this->pdo->inTransaction()) {
@@ -287,6 +291,33 @@ final class TeamService
         if ($invitedUserId !== false) {
             $this->notifySafely((int) $invitedUserId, 'You\'re invited to join ' . $this->displayName($hostUserId) . '\'s team', 'Open Team to accept or decline.', '/team', $hostUserId);
         }
+
+        return $invitationId;
+    }
+
+    /** The host's own pending invitation (for Resend email). Throws if it isn't theirs. */
+    public function hostInvitation(int $hostUserId, int $invitationId): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT i.id, i.email FROM team_invitations i JOIN teams t ON t.id = i.team_id
+             WHERE i.id = :id AND t.host_user_id = :host_user_id'
+        );
+        $statement->execute(['id' => $invitationId, 'host_user_id' => $hostUserId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            throw new \InvalidArgumentException('That invitation is no longer pending.');
+        }
+
+        return $row;
+    }
+
+    /** True when this email has a pending team invitation (sends new sign-ups straight to Team). */
+    public function hasPendingInvitation(string $email): bool
+    {
+        $statement = $this->pdo->prepare('SELECT 1 FROM team_invitations WHERE LOWER(email) = :email');
+        $statement->execute(['email' => strtolower(trim($email))]);
+
+        return $statement->fetchColumn() !== false;
     }
 
         public function createPhoneInvitation(int $hostUserId, string $phone): string

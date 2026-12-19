@@ -145,6 +145,7 @@ assertTrue(
         '034_appzone_packages.php',
         '035_platform_shell.php',
         '036_admin_accounts_paid.php',
+        '037_team_invite_emails.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );

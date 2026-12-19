@@ -22,7 +22,11 @@ final class AuthController
             redirect($this->postAuthPath());
         }
 
-        render('auth/register', ['title' => 'Create your account']);
+        $invitedEmail = strtolower(trim((string) ($_GET['email'] ?? '')));
+        render('auth/register', [
+            'title' => 'Create your account',
+            'old' => filter_var($invitedEmail, FILTER_VALIDATE_EMAIL) ? ['email' => $invitedEmail] : [],
+        ]);
     }
 
     public function register(): void
@@ -121,7 +125,8 @@ final class AuthController
             redirect($this->postAuthPath());
         }
 
-        render('auth/login', ['title' => 'Sign in']);
+        $invitedEmail = strtolower(trim((string) ($_GET['email'] ?? '')));
+        render('auth/login', ['title' => 'Sign in', 'old' => filter_var($invitedEmail, FILTER_VALIDATE_EMAIL) ? ['email' => $invitedEmail] : []]);
     }
 
     public function login(): void
@@ -209,8 +214,15 @@ final class AuthController
 
     private function postAuthPath(): string
     {
-        return is_string($_SESSION['pending_team_phone_invite'] ?? null)
-            ? '/team/phone-invite'
-            : '/assistant';
+        if (is_string($_SESSION['pending_team_phone_invite'] ?? null)) {
+            return '/team/phone-invite';
+        }
+        // Invited by email: go straight to Team, where the invitation is waiting.
+        $user = current_user();
+        if ($user !== null && (new \App\Services\TeamService(app_db()))->hasPendingInvitation((string) $user['email'])) {
+            return '/team';
+        }
+
+        return '/assistant';
     }
 }

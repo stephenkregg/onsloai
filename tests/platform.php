@@ -227,5 +227,36 @@ $summary = $teams->summaryForUser($adminId);
 check($summary['canHost'] && $summary['teamActive'] && $summary['seatLimit'] === 15, 'The admin can host an active team');
 check((int) $pdo->query("SELECT COUNT(*) FROM memberships m JOIN membership_plans p ON p.plan_key = m.plan_key WHERE m.user_id = $adminId AND p.price_cents > 0")->fetchColumn() === 0, 'The admin plan never counts as revenue');
 
+/* Team invitations are emailed ------------------------------------------------------------ */
+$sentMail = [];
+$fakeSend = static function (string $to, string $subject, string $text) use (&$sentMail): string {
+    $sentMail[] = compact('to', 'subject', 'text');
+
+    return 'sent';
+};
+$inviteMailer = new App\Services\TeamInviteMailer($pdo, $fakeSend);
+$newInviteId = $teams->invite($adminId, 'brand.new@example.com');
+check($newInviteId > 0, 'Inviting returns the new invitation');
+check($inviteMailer->send($newInviteId) === 'sent' && count($sentMail) === 1, 'The invitation is emailed');
+check($sentMail[0]['to'] === 'brand.new@example.com' && str_contains($sentMail[0]['subject'], 'invited you to their ONSLO AI team'), 'The email goes to the invitee and names the host');
+check(str_contains($sentMail[0]['text'], '/register?email=brand.new%40example.com'), 'Someone new gets a sign-up link for that email');
+check($inviteMailer->waitSeconds($newInviteId) > 0, 'It can\'t be resent straight away (no flooding)');
+$existingInviteId = $teams->invite($adminId, 'plain@example.test');
+$inviteMailer->send($existingInviteId);
+check(str_contains($sentMail[1]['text'], '/login?email=plain%40example.test') && !str_contains($sentMail[1]['text'], '/register'), 'Someone with an account gets a sign-in link');
+$row = $pdo->query('SELECT email_status, emailed_at FROM team_invitations WHERE id = ' . $newInviteId)->fetch(PDO::FETCH_ASSOC);
+check($row['email_status'] === 'sent' && $row['emailed_at'] !== null, 'The invitation remembers it was emailed');
+$failing = new App\Services\TeamInviteMailer($pdo, static fn (): string => 'email not set up');
+check($failing->send($newInviteId) === 'email not set up' && $failing->waitSeconds($newInviteId) === 0, 'Without email set up, the host is told and can send it later');
+check(App\Services\TeamInviteMailer::hostMessage('a@b.co', 'email not set up')[0] === 'warning', 'The host sees a warning, not a success, when it was not emailed');
+check($teams->hasPendingInvitation('BRAND.NEW@example.com'), 'A new sign-up with an invited email is sent to Team');
+try {
+    $teams->hostInvitation($memberId, $newInviteId);
+    check(false, 'Only the host can resend their invitation');
+} catch (InvalidArgumentException) {
+    check(true, 'Only the host can resend their invitation');
+}
+check((new App\Services\MailService($pdo))->send('x@example.com', 's', 't') === 'email not set up', 'Real sending reports "email not set up" until Resend is added');
+
 exec('rm -rf ' . escapeshellarg($storageRoot));
 echo "All platform tests passed.\n";

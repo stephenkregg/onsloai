@@ -677,3 +677,6 @@ a.ui-list__item:hover .ui-list__title { color: var(--onslo-blue-ink); }
     .ui-toast-stack { right: 16px; bottom: 16px; }
 }
 
+
+/* Flash message: something worked, but needs a follow-up (e.g. invite created but not emailed). */
+.admin-alert.warning { border-color: color-mix(in srgb, var(--onslo-orange) 45%, transparent); background: color-mix(in srgb, var(--onslo-orange) 12%, transparent); color: var(--onslo-orange-ink, inherit); }

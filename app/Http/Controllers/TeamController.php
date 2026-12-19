@@ -46,11 +46,40 @@ final class TeamController
         }
 
         try {
-            (new TeamService(app_db()))->invite(
-                (int) $user['id'],
-                is_string($_POST['email'] ?? null) ? $_POST['email'] : ''
-            );
-            set_flash_message('success', 'Invitation created. The invitee can accept it from Team after signing in with that email.');
+            $email = strtolower(trim(is_string($_POST['email'] ?? null) ? $_POST['email'] : ''));
+            $invitationId = (new TeamService(app_db()))->invite((int) $user['id'], $email);
+            [$type, $message] = \App\Services\TeamInviteMailer::hostMessage($email, (new \App\Services\TeamInviteMailer(app_db()))->send($invitationId));
+            set_flash_message($type, $message);
+        } catch (\InvalidArgumentException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/team');
+    }
+
+    /** Pending invites → Resend email. */
+    public function resendInvitation(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+
+        try {
+            $invitation = (new TeamService(app_db()))->hostInvitation((int) $user['id'], (int) ($_POST['invitation_id'] ?? 0));
+            $mailer = new \App\Services\TeamInviteMailer(app_db());
+            $wait = $mailer->waitSeconds((int) $invitation['id']);
+            if ($wait > 0) {
+                set_flash_message('error', 'That invitation was just emailed. You can send it again in ' . max(1, (int) ceil($wait / 60)) . ' min.');
+            } else {
+                $result = $mailer->send((int) $invitation['id']);
+                if ($result === 'sent') {
+                    set_flash_message('success', 'Invitation emailed to ' . $invitation['email'] . '.');
+                } elseif ($result === 'email not set up') {
+                    set_flash_message('warning', 'Couldn\'t email it: email isn\'t set up on ONSLO yet. ' . $invitation['email'] . ' can still accept it from Team after signing up with that email.');
+                } else {
+                    set_flash_message('warning', 'The email to ' . $invitation['email'] . ' did not go through (' . $result . '). Try again in a few minutes.');
+                }
+            }
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
