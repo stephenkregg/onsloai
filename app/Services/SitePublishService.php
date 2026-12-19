@@ -113,7 +113,7 @@ final class SitePublishService
      *
      * @return array{copied: int, backup: ?string, migrated: list<string>}
      */
-    public function publish(string $byName): array
+    public function publish(string $byName, ?string $message = null): array
     {
         $config = $this->configuration();
         if (!$config['enabled']) {
@@ -128,7 +128,7 @@ final class SitePublishService
         $migrated = $this->migrateLive($live, $backupDir);
 
         if ($changes === []) {
-            $this->writeDeployInfo($live, $byName);
+            $this->writeDeployInfo($live, $byName, $message);
             if (is_dir($backupDir)) {
                 $this->writeJson($backupDir . '/manifest.json', ['created' => gmdate('Y-m-d H:i:s'), 'by' => $byName, 'live' => $live, 'replaced' => [], 'added' => [], 'migrated' => $migrated, 'deploy_info' => null]);
             }
@@ -161,7 +161,7 @@ final class SitePublishService
             $this->copyFile($this->root . '/' . $path, $live . '/' . $path);
             $copied++;
         }
-        $this->writeDeployInfo($live, $byName);
+        $this->writeDeployInfo($live, $byName, $message);
         $this->pruneBackups();
 
         return ['copied' => $copied, 'backup' => $backupId, 'migrated' => $migrated];
@@ -396,11 +396,11 @@ final class SitePublishService
         }
     }
 
-    private function writeDeployInfo(string $live, string $byName): void
+    private function writeDeployInfo(string $live, string $byName, ?string $message = null): void
     {
         $this->writeJson($live . '/deploy-info.json', [
             'commit' => is_file($this->root . '/deploy-info.json') ? (string) (json_decode((string) file_get_contents($this->root . '/deploy-info.json'), true)['commit'] ?? '') : '',
-            'message' => 'Published from builder.onsloai.com' . ($byName !== '' ? ' by ' . $byName : ''),
+            'message' => $message ?? 'Published from builder.onsloai.com' . ($byName !== '' ? ' by ' . $byName : ''),
             'deployed_at' => gmdate('Y-m-d H:i:s'),
         ]);
     }
