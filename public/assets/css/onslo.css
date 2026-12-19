@@ -449,6 +449,22 @@ a.ui-list__item:hover .ui-list__title { color: var(--onslo-blue-ink); }
 .dashboard-widget { border-color: var(--onslo-border); border-radius: var(--onslo-radius); background: var(--onslo-card); box-shadow: var(--onslo-shadow); }
 .dashboard-widget-grid .widget-welcome { display: none; }
 
+/* Admin → System Overview: health, website and last update in one card */
+.admin-panel.system-overview { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; align-items: stretch; gap: 16px; }
+.system-overview-head { display: flex; align-items: center; gap: 16px; }
+.system-overview-head .health-light { flex: 0 0 auto; }
+.system-overview-title { flex: 1; min-width: 0; }
+.system-overview-title h2 { margin: 2px 0; }
+.system-overview-title p:last-child { margin: 0; color: var(--onslo-text-2); }
+.system-overview-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.system-overview-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto; column-gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--onslo-border); border-radius: var(--onslo-radius-sm); background: var(--onslo-elevated); }
+.system-overview-item .eyebrow { grid-column: 1; margin: 0 0 2px; }
+.system-overview-item strong { grid-column: 1; display: flex; align-items: center; gap: 7px; font-size: 15px; }
+.system-overview-item > span { grid-column: 1; overflow: hidden; color: var(--onslo-text-2); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.system-overview-item form, .system-overview-item > .button { grid-column: 2; grid-row: 1 / 4; margin: 0; }
+.system-overview .health-issues { margin: 0; }
+@media (max-width: 760px) { .system-overview-strip { grid-template-columns: minmax(0, 1fr); } .system-overview-head { flex-wrap: wrap; } }
+
 /* Settings → Update the live site (Super Admins) */
 .site-update-card { display: grid; gap: 14px; margin-bottom: 20px; }
 .site-update-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }

@@ -216,4 +216,60 @@ for ($i = 0; $i < 7; $i++) {
 check(count($publisher->backups()) === 5, 'Only the 5 newest saved versions are kept');
 exec('rm -rf ' . escapeshellarg($sandbox));
 
+/* Update also brings the live database up to date (migrations run before any file is copied) */
+$sandbox = sys_get_temp_dir() . '/onslo-migrate-' . bin2hex(random_bytes(4));
+$builderDir = $sandbox . '/builder';
+$liveDir = $sandbox . '/public_html';
+$put($builderDir . '/index.php', 'new index');
+$put($builderDir . '/database/migrations/001_first.php', '<?php return static function (PDO $pdo): void { $pdo->exec("CREATE TABLE things (id INTEGER PRIMARY KEY)"); };');
+$put($builderDir . '/database/migrations/002_second.php', '<?php return static function (PDO $pdo): void { $pdo->exec("ALTER TABLE things ADD COLUMN name TEXT NULL"); };');
+$put($liveDir . '/index.php', 'old index');
+$put($liveDir . '/.env', "APP_URL=https://www.example.test\nDB_CONNECTION=sqlite\nDB_DATABASE=var/live.sqlite\n");
+mkdir($liveDir . '/var', 0777, true);
+$liveDb = new PDO('sqlite:' . $liveDir . '/var/live.sqlite');
+$liveDb->exec('CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT)');
+$liveDb->exec("INSERT INTO members (name) VALUES ('Existing member')");
+$liveDb = null;
+
+$publisher = new SitePublishService($builderDir, $liveDir);
+$status = $publisher->status();
+check($status['migrations'] === ['001_first.php', '002_second.php'] && $status['database_error'] === null, 'Status lists the live site\'s pending database updates');
+$result = $publisher->publish('Sam');
+check($result['migrated'] === ['001_first.php', '002_second.php'] && $result['copied'] >= 1, 'Update runs the live database updates, then copies the code');
+$liveDb = new PDO('sqlite:' . $liveDir . '/var/live.sqlite');
+$columns = array_column($liveDb->query('PRAGMA table_info(things)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+check($columns === ['id', 'name'], 'The live database now has the new tables and columns');
+check($liveDb->query('SELECT name FROM members')->fetchColumn() === 'Existing member', 'Existing live data is kept');
+$liveDb = null;
+$backupDir = $builderDir . '/var/publish-backups/' . $result['backup'];
+check(is_file($backupDir . '/database/live.sqlite'), 'A copy of the SQLite database is saved before updating it');
+check($publisher->status()['migrations'] === [] && $publisher->publish('Sam')['migrated'] === [], 'Database updates run only once');
+
+$put($builderDir . '/index.php', 'newer index');
+$put($builderDir . '/database/migrations/003_broken.php', '<?php return static function (PDO $pdo): void { $pdo->exec("CREATE TABLE half_done (id INTEGER)"); $pdo->exec("THIS IS NOT SQL"); };');
+$message = '';
+try {
+    $publisher->publish('Sam');
+} catch (RuntimeException $exception) {
+    $message = $exception->getMessage();
+}
+check(str_contains($message, 'no files were copied') && file_get_contents($liveDir . '/index.php') === 'new index', 'A failing database update stops Update before any file is copied');
+$liveDb = new PDO('sqlite:' . $liveDir . '/var/live.sqlite');
+check($liveDb->query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'half_done'")->fetchColumn() === 0, 'The failed database update is undone');
+$liveDb = null;
+unlink($builderDir . '/database/migrations/003_broken.php');
+
+$rollback = $publisher->rollBack();
+check(file_get_contents($liveDir . '/index.php') === 'old index' && is_file($builderDir . '/var/publish-backups/' . $result['backup'] . '/database/live.sqlite'), 'Roll back restores the code and keeps the database copy');
+
+unlink($liveDir . '/.env');
+$message = '';
+try {
+    $publisher->publish('Sam');
+} catch (RuntimeException $exception) {
+    $message = $exception->getMessage();
+}
+check(str_contains($message, 'no .env') && file_get_contents($liveDir . '/index.php') === 'old index', 'Without the live .env, Update explains and copies nothing');
+exec('rm -rf ' . escapeshellarg($sandbox));
+
 echo "All design system tests passed.\n";

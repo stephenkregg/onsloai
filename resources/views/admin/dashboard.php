@@ -40,16 +40,50 @@
                     <?php endif; ?>
                 </section>
             <?php endif; ?>
-            <div class="admin-overview-grid">
-            <section class="admin-panel health-panel">
-                <div class="health-light-wrap">
+            <?php
+            $lastUpdate = $site['last_update'];
+            $updatedAt = $lastUpdate !== null ? (int) strtotime($lastUpdate['deployed_at'] . ' UTC') : null;
+            ?>
+            <section class="admin-panel health-panel system-overview" id="website-status" aria-label="System overview">
+                <div class="system-overview-head">
                     <span class="health-light health-<?= e($health['color']) ?>" role="img" aria-label="System health: <?= e($health['label']) ?>"></span>
-                    <div>
+                    <div class="system-overview-title">
                         <p class="eyebrow">SYSTEM HEALTH</p>
                         <h2><?= e($health['label']) ?></h2>
                         <p><?= e($health['summary']) ?></p>
-                        <?php if ($health['issues'] !== []): ?>
-                            <a class="button button-small health-fix-button" href="#health-issues"><?= e((string) count($health['issues'])) ?> to fix <span aria-hidden="true">↓</span></a>
+                    </div>
+                    <?php if ($health['issues'] !== []): ?>
+                        <a class="button button-small health-fix-button" href="#health-issues"><?= e((string) count($health['issues'])) ?> to fix <span aria-hidden="true">↓</span></a>
+                    <?php endif; ?>
+                </div>
+
+                <div class="system-overview-strip">
+                    <div class="system-overview-item">
+                        <p class="eyebrow">WEBSITE</p>
+                        <strong><span class="health-dot <?= $site['offline'] ? 'health-black' : 'health-dark-green' ?>"></span> <?= $site['offline'] ? 'Offline' : 'Online' ?></strong>
+                        <span><?= $site['offline'] ? 'Since ' . e((string) $site['offline_since']) . ' UTC' : 'Everyone can use it' ?></span>
+                        <form method="post" action="/admin/site-status" data-pin data-confirm="<?= $site['offline'] ? 'Turn the website back ON for everyone?' : 'Turn the website OFF? Visitors will see a back soon page.' ?>">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <input type="hidden" name="status" value="<?= $site['offline'] ? 'online' : 'offline' ?>">
+                            <button class="button button-small <?= $site['offline'] ? '' : 'button-danger' ?>" type="submit"><?= $site['offline'] ? 'Go online' : 'Go offline' ?></button>
+                        </form>
+                    </div>
+                    <div class="system-overview-item">
+                        <p class="eyebrow">LAST UPDATED</p>
+                        <?php if ($updatedAt !== null): ?>
+                            <strong><time datetime="<?= e(gmdate('c', $updatedAt)) ?>"><?= e(date('M j, Y g:i A', $updatedAt)) ?></time></strong>
+                            <span title="<?= e($lastUpdate['message']) ?>">Version <code><?= e(substr((string) $lastUpdate['commit'], 0, 7)) ?></code> · <?= e($lastUpdate['message']) ?></span>
+                        <?php else: ?>
+                            <strong>Not recorded yet</strong>
+                            <span>Shows after the next update</span>
+                        <?php endif; ?>
+                        <?php if ($site['can_update']): ?>
+                            <form method="post" action="/admin/update" data-pin data-confirm="Update the website with the newest version from GitHub?">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <button class="button button-small" type="submit">Update</button>
+                            </form>
+                        <?php else: ?>
+                            <a class="button button-small" href="/admin/settings?tab=update">Update</a>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -96,48 +130,10 @@
                         </tbody>
                     </table>
                 </details>
-            </section>
-
-            <section class="admin-panel site-panel" id="website-status">
-                <div class="site-panel-row">
-                    <div>
-                        <p class="eyebrow">WEBSITE</p>
-                        <h2><span class="health-dot <?= $site['offline'] ? 'health-black' : 'health-dark-green' ?>"></span> <?= $site['offline'] ? 'Offline' : 'Online' ?></h2>
-                        <p><?= $site['offline'] ? 'Visitors see a "back soon" page since ' . e((string) $site['offline_since']) . ' UTC. You can still use everything.' : 'Everyone can use the website.' ?></p>
-                    </div>
-                    <form class="site-action" method="post" action="/admin/site-status" data-pin data-confirm="<?= $site['offline'] ? 'Turn the website back ON for everyone?' : 'Turn the website OFF? Visitors will see a back soon page.' ?>">
-                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                        <input type="hidden" name="status" value="<?= $site['offline'] ? 'online' : 'offline' ?>">
-                        <button class="button <?= $site['offline'] ? '' : 'button-danger' ?>" type="submit"><?= $site['offline'] ? 'Go online' : 'Go offline' ?></button>
-                    </form>
-                </div>
-                <div class="site-panel-row">
-                    <div>
-                        <p class="eyebrow">LAST UPDATED</p>
-                        <?php if ($site['last_update'] !== null): ?>
-                            <h2><?= e(date('M j, Y g:i A', (int) strtotime($site['last_update']['deployed_at'] . ' UTC'))) ?> <small>(<?= e($site['last_update']['deployed_at']) ?> UTC)</small></h2>
-                            <p>Version <code><?= e(substr($site['last_update']['commit'], 0, 7)) ?></code> · <?= e($site['last_update']['message']) ?></p>
-                        <?php else: ?>
-                            <h2>Not recorded yet</h2>
-                            <p>The date and time appear here after the next update.</p>
-                        <?php endif; ?>
-                    </div>
-                    <?php if ($site['can_update']): ?>
-                        <form class="site-action" method="post" action="/admin/update" data-pin data-confirm="Update the website with the newest version from GitHub?">
-                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                            <button class="button" type="submit">Update</button>
-                        </form>
-                    <?php else: ?>
-                        <?php // No GitHub: updates go from builder.onsloai.com through Admin → Settings → Update Live Site. ?>
-                        <a class="button site-action" href="/admin/settings?tab=update">Update</a>
-                    <?php endif; ?>
-                </div>
                 <?php if (!$pinIsSet): ?>
-                    <p class="field-hint">These buttons ask for your Admin PIN. Create it on the <a href="/admin?section=terminal">Terminal</a> page first.</p>
+                    <p class="field-hint">Go offline and Update ask for your Admin PIN. Create it on the <a href="/admin/settings?tab=security">Security</a> tab first.</p>
                 <?php endif; ?>
             </section>
-
-            </div>
 
         <?php elseif ($section === 'members' && $members !== null): ?>
             <?php require __DIR__ . '/members.php'; ?>

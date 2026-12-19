@@ -8,10 +8,27 @@ final class Env
 {
     public static function load(string $path): void
     {
-        if (!is_file($path) || !is_readable($path)) {
-            return;
+        foreach (self::parse($path) as $key => $value) {
+            if (getenv($key) !== false) {
+                continue;
+            }
+            putenv($key . '=' . $value);
+            $_ENV[$key] = $value;
         }
+    }
 
+    /**
+     * Reads a .env file into key => value without changing this process's environment
+     * (used to read the live site's settings from the builder site).
+     *
+     * @return array<string, string>
+     */
+    public static function parse(string $path): array
+    {
+        if (!is_file($path) || !is_readable($path)) {
+            return [];
+        }
+        $values = [];
         foreach (file($path, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
             $line = trim($line);
             if ($line === '' || str_starts_with($line, '#')) {
@@ -28,23 +45,21 @@ final class Env
 
             [$key, $value] = explode('=', $line, 2);
             $key = trim($key);
-            $value = trim($value);
-
-            if ($key === '' || getenv($key) !== false) {
+            if ($key === '' || array_key_exists($key, $values)) {
                 continue;
             }
 
-            $value = self::stripInlineComment($value);
+            $value = self::stripInlineComment(trim($value));
             if (strlen($value) >= 2 && (
                 ($value[0] === '"' && $value[-1] === '"')
                 || ($value[0] === "'" && $value[-1] === "'")
             )) {
                 $value = substr($value, 1, -1);
             }
-
-            putenv($key . '=' . $value);
-            $_ENV[$key] = $value;
+            $values[$key] = $value;
         }
+
+        return $values;
     }
 
     private static function stripInlineComment(string $value): string

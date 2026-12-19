@@ -545,12 +545,20 @@ final class AdminController
             (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $result = \App\Services\SitePublishService::fromEnv(dirname(__DIR__, 3))
                 ->publish(trim($admin['first_name'] . ' ' . $admin['last_name']));
-            $this->auditSafely((int) $admin['id'], 'site.publish', $result['copied'] > 0
-                ? 'Updated www.onsloai.com from builder: ' . $result['copied'] . ' files (backup ' . $result['backup'] . ')'
+            $migrations = count($result['migrated']);
+            $this->auditSafely((int) $admin['id'], 'site.publish', $result['copied'] > 0 || $migrations > 0
+                ? 'Updated www.onsloai.com from builder: ' . $result['copied'] . ' files, ' . $migrations . ' database updates' . ($result['backup'] !== null ? ' (backup ' . $result['backup'] . ')' : '')
                 : 'Pressed Update: live site already matched builder');
-            set_flash_message('success', $result['copied'] > 0
-                ? 'Updated www.onsloai.com: ' . $result['copied'] . ' file' . ($result['copied'] === 1 ? '' : 's') . ' copied. The previous version was saved; use Roll back if anything looks wrong.'
-                : 'www.onsloai.com already matches this site. Nothing needed copying.');
+            $done = [];
+            if ($migrations > 0) {
+                $done[] = $migrations . ' database update' . ($migrations === 1 ? '' : 's') . ' applied';
+            }
+            if ($result['copied'] > 0) {
+                $done[] = $result['copied'] . ' file' . ($result['copied'] === 1 ? '' : 's') . ' copied';
+            }
+            set_flash_message('success', $done !== []
+                ? 'Updated www.onsloai.com: ' . implode(', ', $done) . '.' . ($result['copied'] > 0 ? ' The previous version was saved; use Roll back if anything looks wrong.' : '')
+                : 'www.onsloai.com already matches this site, and its database is up to date.');
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }

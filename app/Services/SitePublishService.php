@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Database\Connection;
+use App\Database\Migrator;
 use App\Support\Env;
+use PDO;
 use RuntimeException;
 
 /**
@@ -15,6 +18,13 @@ use RuntimeException;
  * SSL files (.well-known) and logs are never touched, and nothing on the live site is deleted.
  * Every file about to be replaced is first saved to var/publish-backups/<time>/ on the builder
  * site, so rollBack() can put the previous version back.
+ *
+ * Database: Update also brings the live database up to date. It opens the live database from the
+ * live site's own .env and runs the pending migrations (from this site's database/migrations)
+ * BEFORE copying any file: if one fails, nothing is copied and the live site keeps running as it
+ * was. Migrations only add tables and columns, so the old code keeps working on the updated
+ * database, and Roll back (code only) stays safe. A SQLite live database is copied into the
+ * backup first; for MySQL/PostgreSQL use your host's database backups.
  *
  * Turned on by LIVE_SITE_PATH in the builder site's .env (e.g. /home/<cpanel user>/public_html).
  */
@@ -73,12 +83,12 @@ final class SitePublishService
     /**
      * What an Update would change on the live site.
      *
-     * @return array{enabled: bool, error: ?string, changed: int, added: int, files: list<string>, live_info: ?array, backups: list<array{id: string, created: string, files: int}>}
+     * @return array{enabled: bool, error: ?string, changed: int, added: int, files: list<string>, live_info: ?array, backups: list<array{id: string, created: string, files: int}>, migrations: list<string>, database_error: ?string}
      */
     public function status(): array
     {
         $config = $this->configuration();
-        $result = ['enabled' => $config['enabled'], 'error' => $config['error'], 'changed' => 0, 'added' => 0, 'files' => [], 'live_info' => null, 'backups' => $this->backups()];
+        $result = ['enabled' => $config['enabled'], 'error' => $config['error'], 'changed' => 0, 'added' => 0, 'files' => [], 'live_info' => null, 'backups' => $this->backups(), 'migrations' => [], 'database_error' => null];
         if (!$config['enabled']) {
             return $result;
         }
@@ -89,14 +99,19 @@ final class SitePublishService
         $info = @file_get_contents($config['live'] . '/deploy-info.json');
         $decoded = is_string($info) ? json_decode($info, true) : null;
         $result['live_info'] = is_array($decoded) ? $decoded : null;
+        try {
+            $result['migrations'] = (new Migrator($this->liveDatabase($config['live'])))->pending($this->root . '/database/migrations');
+        } catch (\Throwable $exception) {
+            $result['database_error'] = $this->databaseMessage($exception);
+        }
 
         return $result;
     }
 
     /**
-     * Copies changed code to the live site. Returns what was done.
+     * Updates the live site: first its database (pending migrations), then its code.
      *
-     * @return array{copied: int, backup: ?string}
+     * @return array{copied: int, backup: ?string, migrated: list<string>}
      */
     public function publish(string $byName): array
     {
@@ -106,15 +121,22 @@ final class SitePublishService
         }
         $live = $config['live'];
         $changes = $this->differences($live);
-        if ($changes === []) {
-            $this->writeDeployInfo($live, $byName);
-
-            return ['copied' => 0, 'backup' => null];
-        }
-
-        // 1. Back up every live file that will be replaced, before touching anything.
         $backupId = gmdate('Ymd-His') . '-' . bin2hex(random_bytes(2));
         $backupDir = $this->backupRoot() . '/' . $backupId;
+
+        // 1. Database first. If an update fails, stop before any file is copied.
+        $migrated = $this->migrateLive($live, $backupDir);
+
+        if ($changes === []) {
+            $this->writeDeployInfo($live, $byName);
+            if (is_dir($backupDir)) {
+                $this->writeJson($backupDir . '/manifest.json', ['created' => gmdate('Y-m-d H:i:s'), 'by' => $byName, 'live' => $live, 'replaced' => [], 'added' => [], 'migrated' => $migrated, 'deploy_info' => null]);
+            }
+
+            return ['copied' => 0, 'backup' => is_dir($backupDir) ? $backupId : null, 'migrated' => $migrated];
+        }
+
+        // 2. Back up every live file that will be replaced, before touching anything.
         $replaced = [];
         foreach ($changes as $path => $kind) {
             if ($kind === 'changed') {
@@ -129,10 +151,11 @@ final class SitePublishService
             'live' => $live,
             'replaced' => $replaced,
             'added' => $added,
+            'migrated' => $migrated,
             'deploy_info' => @file_get_contents($live . '/deploy-info.json') ?: null,
         ]);
 
-        // 2. Copy the new code (each file written to a temporary name, then swapped in).
+        // 3. Copy the new code (each file written to a temporary name, then swapped in).
         $copied = 0;
         foreach (array_keys($changes) as $path) {
             $this->copyFile($this->root . '/' . $path, $live . '/' . $path);
@@ -141,12 +164,67 @@ final class SitePublishService
         $this->writeDeployInfo($live, $byName);
         $this->pruneBackups();
 
-        return ['copied' => $copied, 'backup' => $backupId];
+        return ['copied' => $copied, 'backup' => $backupId, 'migrated' => $migrated];
+    }
+
+    /** Runs the live database's pending migrations. A SQLite database is copied to the backup first. @return list<string> */
+    private function migrateLive(string $live, string $backupDir): array
+    {
+        try {
+            $pdo = $this->liveDatabase($live);
+            $migrator = new Migrator($pdo);
+            $pending = $migrator->pending($this->root . '/database/migrations');
+        } catch (\Throwable $exception) {
+            throw new RuntimeException($this->databaseMessage($exception) . ' Nothing was copied.');
+        }
+        if ($pending === []) {
+            return [];
+        }
+        if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $file = $this->liveSqlitePath($live);
+            if ($file !== null && is_file($file)) {
+                $this->copyFile($file, $backupDir . '/database/' . basename($file));
+            }
+        }
+        try {
+            return $migrator->migrate($this->root . '/database/migrations');
+        } catch (\Throwable $exception) {
+            throw new RuntimeException('A database update on the live site failed (' . $exception->getMessage() . '). That update was undone and no files were copied; the live site is unchanged.');
+        }
+    }
+
+    /** The live site's database, opened with the live site's own .env settings. */
+    private function liveDatabase(string $live): PDO
+    {
+        if (!is_file($live . '/.env')) {
+            throw new RuntimeException('The live site has no .env file yet, so its database can\'t be found.');
+        }
+
+        return Connection::connectTo(Env::parse($live . '/.env'), $live);
+    }
+
+    private function liveSqlitePath(string $live): ?string
+    {
+        $config = Env::parse($live . '/.env');
+        if (strtolower((string) ($config['DB_CONNECTION'] ?? 'sqlite')) !== 'sqlite') {
+            return null;
+        }
+
+        return Connection::sqlitePath((string) (($config['DB_DATABASE'] ?? '') !== '' ? $config['DB_DATABASE'] : 'var/garwin.sqlite'), $live);
+    }
+
+    private function databaseMessage(\Throwable $exception): string
+    {
+        return $exception instanceof RuntimeException && str_contains($exception->getMessage(), '.env')
+            ? $exception->getMessage()
+            : 'Could not open the live site\'s database (' . $exception->getMessage() . '). Check DB_* in the live site\'s .env.';
     }
 
     /**
      * Puts back the live files saved by an Update (the newest one by default). Files that Update
-     * added are removed again only if they still match what it copied.
+     * added are removed again only if they still match what it copied. Database updates stay in
+     * place (they only add, so the previous code runs on them); a SQLite copy from before the
+     * update is kept in the backup folder if it is ever needed.
      *
      * @return array{restored: int, removed: int, backup: string}
      */
@@ -196,7 +274,13 @@ final class SitePublishService
         if (is_string($manifest['deploy_info'] ?? null)) {
             file_put_contents($live . '/deploy-info.json', $manifest['deploy_info']);
         }
-        $this->removeTree($dir);
+        if (is_dir($dir . '/database')) {
+            // Keep the database copy from before the update; this version can't be rolled back twice.
+            $this->removeTree($dir . '/files');
+            $this->writeJson($dir . '/manifest.json', ['rolled_back' => gmdate('Y-m-d H:i:s')] + $manifest);
+        } else {
+            $this->removeTree($dir);
+        }
 
         return ['restored' => $restored, 'removed' => $removed, 'backup' => $backup['id']];
     }
@@ -215,8 +299,8 @@ final class SitePublishService
                 continue;
             }
             $data = json_decode((string) file_get_contents($manifest), true);
-            if (is_array($data)) {
-                $list[] = ['id' => $id, 'created' => (string) ($data['created'] ?? ''), 'files' => count($data['replaced'] ?? []) + count($data['added'] ?? []), 'by' => (string) ($data['by'] ?? '')];
+            if (is_array($data) && !isset($data['rolled_back'])) {
+                $list[] = ['id' => $id, 'created' => (string) ($data['created'] ?? ''), 'files' => count($data['replaced'] ?? []) + count($data['added'] ?? []), 'by' => (string) ($data['by'] ?? ''), 'migrated' => count($data['migrated'] ?? [])];
             }
         }
 
@@ -339,8 +423,9 @@ final class SitePublishService
 
     private function pruneBackups(): void
     {
-        foreach (array_slice($this->backups(), self::KEEP_BACKUPS) as $old) {
-            $this->removeTree($this->backupRoot() . '/' . $old['id']);
+        $ids = array_values(array_filter(scandir($this->backupRoot(), SCANDIR_SORT_DESCENDING) ?: [], fn (string $id): bool => $id[0] !== '.' && is_dir($this->backupRoot() . '/' . $id)));
+        foreach (array_slice($ids, self::KEEP_BACKUPS) as $old) {
+            $this->removeTree($this->backupRoot() . '/' . $old);
         }
     }
 
