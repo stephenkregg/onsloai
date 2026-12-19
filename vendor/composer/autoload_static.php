@@ -100,6 +100,7 @@ class ComposerStaticInit14e3729ad7193a6c48598d7caa8378aa
         'App\\Services\\StripeBillingService' => __DIR__ . '/../..' . '/app/Services/StripeBillingService.php',
         'App\\Services\\SupportTicketService' => __DIR__ . '/../..' . '/app/Services/SupportTicketService.php',
         'App\\Services\\SystemHealthService' => __DIR__ . '/../..' . '/app/Services/SystemHealthService.php',
+        'App\\Services\\TeamInviteMailer' => __DIR__ . '/../..' . '/app/Services/TeamInviteMailer.php',
         'App\\Services\\TeamService' => __DIR__ . '/../..' . '/app/Services/TeamService.php',
         'App\\Services\\ThemeService' => __DIR__ . '/../..' . '/app/Services/ThemeService.php',
         'App\\Services\\TwilioSmsService' => __DIR__ . '/../..' . '/app/Services/TwilioSmsService.php',

@@ -117,8 +117,27 @@
                             <?= icon_tile('mail-new', 'sm') ?>
                             <div class="team-member-details">
                                 <strong><?= e($invitation['email']) ?></strong>
-                                <span>Invitation pending</span>
+                                <?php
+                                $emailStatus = (string) ($invitation['email_status'] ?? '');
+                                $emailedAt = $invitation['emailed_at'] ?? null;
+                                ?>
+                                <span>
+                                    <?php if ($emailStatus === 'sent' && $emailedAt !== null): ?>
+                                        Invitation pending · emailed <time datetime="<?= e(gmdate('c', (int) strtotime($emailedAt . ' UTC'))) ?>"><?= e(date('M j, g:i A', (int) strtotime($emailedAt . ' UTC'))) ?></time>
+                                    <?php elseif ($emailStatus === 'email not set up'): ?>
+                                        Invitation pending · not emailed (email isn't set up yet)
+                                    <?php elseif ($emailStatus !== ''): ?>
+                                        Invitation pending · email didn't go through
+                                    <?php else: ?>
+                                        Invitation pending
+                                    <?php endif; ?>
+                                </span>
                             </div>
+                            <form method="post" action="/team/invitations/resend">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <input type="hidden" name="invitation_id" value="<?= e((string) $invitation['id']) ?>">
+                                <button class="button button-small button-secondary" type="submit"><?= $emailStatus === 'sent' ? 'Resend email' : 'Send email' ?></button>
+                            </form>
                             <form method="post" action="/team/invitations/cancel">
                                 <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                                 <input type="hidden" name="invitation_id" value="<?= e((string) $invitation['id']) ?>">

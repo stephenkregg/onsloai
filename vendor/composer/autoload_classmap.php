@@ -81,6 +81,7 @@ return array(
     'App\\Services\\StripeBillingService' => $baseDir . '/app/Services/StripeBillingService.php',
     'App\\Services\\SupportTicketService' => $baseDir . '/app/Services/SupportTicketService.php',
     'App\\Services\\SystemHealthService' => $baseDir . '/app/Services/SystemHealthService.php',
+    'App\\Services\\TeamInviteMailer' => $baseDir . '/app/Services/TeamInviteMailer.php',
     'App\\Services\\TeamService' => $baseDir . '/app/Services/TeamService.php',
     'App\\Services\\ThemeService' => $baseDir . '/app/Services/ThemeService.php',
     'App\\Services\\TwilioSmsService' => $baseDir . '/app/Services/TwilioSmsService.php',
