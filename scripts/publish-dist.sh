@@ -36,7 +36,7 @@ fi
 # Fresh build.
 mkdir "$WORK/site"
 git -C "$ROOT" archive HEAD | tar -x -C "$WORK/site"
-rm -rf "$WORK/site"/{.github,.devcontainer,.vscode,tests,docs,node_modules,scripts}
+rm -rf "$WORK/site"/{.github,.devcontainer,.vscode,tests,docs,node_modules,scripts,.gitignore,.gitattributes}
 (cd "$WORK/site" && composer install --no-dev --optimize-autoloader --no-interaction --no-progress --quiet)
 rm -f "$WORK/site/composer.lock.bak"
 cat > "$WORK/site/deploy-info.json" <<JSON
