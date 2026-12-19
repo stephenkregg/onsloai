@@ -1,0 +1,65 @@
+# Privacy Policy
+
+Last updated: [date]
+
+This Privacy Policy explains what information [Business legal name] ("ONSLO AI", "we", "us") collects when you use onsloai.com and our apps (the "Service"), how we use it, and your choices.
+
+# Information we collect
+
+- Account details: your name, email address, and password (stored scrambled, never in plain text).
+- Content you add: files, messages, calendar events, documents, support tickets, and conversations with the Assistant.
+- Payment details: handled by Stripe. We don't see or store your full card number. We keep a record of what you bought and when.
+- Usage information: when you log in and when you were last active, so we can keep accounts secure and show support staff who is online.
+- Developers: the Cash App $cashtag you give us for payouts.
+
+# How we use your information
+
+- To run the Service: store your files, sync your team, process payments, and answer support requests.
+- To keep accounts and the Service secure, and to prevent fraud and abuse.
+- To send messages about your account (for example, receipts, payout confirmations, and replies to support tickets).
+- We do not sell your personal information.
+
+# Services we use
+
+We share information with these providers only as needed to run the Service:
+
+- Stripe (payments)
+- Cloudflare R2 (file storage)
+- GoDaddy (website hosting)
+- Resend (email)
+- Twilio (text-message invitations)
+- Anthropic and OpenAI (Assistant answers: the messages you send to the Assistant are sent to them to create replies)
+
+# Support access to your account
+
+Our support staff can view your account as you see it ("Remote View") to help you, keep the Service safe, investigate fraud or abuse, or meet legal requirements. We normally ask your permission first through a pop-up. In urgent cases we may view your account without asking first. Remote View is read-only, limited to one hour at a time, and every access is recorded.
+
+# Cookies
+
+We use one essential cookie to keep you signed in. We don't use advertising cookies.
+
+# How long we keep information
+
+We keep your information while your account is open. When an account is deleted, its files are removed; we keep a basic record of the account (name, email, user ID, and the reason for deletion) and payment records as needed for legal and accounting purposes.
+
+# Your choices and rights
+
+- You can update your name and email in the app, and ask us for a copy of your information.
+- You can ask us to delete your account by emailing support@onsloai.com.
+- Depending on where you live, you may have other rights under the law.
+
+# Children
+
+The Service is not for children under [13]. We don't knowingly collect information from children under [13].
+
+# Security
+
+We protect your information with encrypted connections, scrambled passwords, private storage, and limited admin access. No system is perfectly secure, so please use a strong, unique password.
+
+# Changes to this policy
+
+We may update this policy. If we make important changes, we'll let you know in the app or by email.
+
+# Contact
+
+Questions about privacy? Email support@onsloai.com or write to [Business legal name], [mailing address].

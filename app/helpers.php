@@ -1,0 +1,174 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Support\Csrf;
+use App\Support\Env;
+
+function e(mixed $value): string
+{
+    return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function redirect(string $path): never
+{
+    header('Location: ' . $path, true, 303);
+    exit;
+}
+
+function current_user(): ?array
+{
+    if (!isset($_SESSION['user_id']) || !is_int($_SESSION['user_id'])) {
+        return null;
+    }
+
+    $pdo = app_db();
+    $base = "SELECT u.id, u.user_id, u.email, u.first_name, u.last_name,
+                    CASE WHEN a.role_key = 'super_admin' THEN 1 ELSE 0 END AS is_admin%s
+             FROM users u
+             LEFT JOIN admin_users a ON a.user_id = u.id
+             WHERE u.id = :id LIMIT 1";
+    try {
+        $statement = $pdo->prepare(sprintf($base, ', u.account_status, u.last_seen_at'));
+        $statement->execute(['id' => $_SESSION['user_id']]);
+    } catch (PDOException) {
+        // Before the Members database update: the status columns don't exist yet.
+        $statement = $pdo->prepare(sprintf($base, ''));
+        $statement->execute(['id' => $_SESSION['user_id']]);
+    }
+    $user = $statement->fetch(PDO::FETCH_ASSOC);
+
+    if ($user === false) {
+        return null;
+    }
+    $user['is_admin'] = (bool) $user['is_admin'];
+
+    // Suspended members are signed out straight away (admins can't be suspended).
+    if (($user['account_status'] ?? 'active') === 'suspended' && !$user['is_admin']) {
+        unset($_SESSION['user_id']);
+
+        return null;
+    }
+
+    // Remember when the member was last active (at most once a minute), for "Online" in Admin → Members.
+    if (array_key_exists('last_seen_at', $user) && !isset($_SESSION['remote_view'])
+        && (!is_string($user['last_seen_at']) || strtotime($user['last_seen_at'] . ' UTC') < time() - 60)) {
+        try {
+            $pdo->prepare('UPDATE users SET last_seen_at = :now WHERE id = :id')
+                ->execute(['now' => gmdate('Y-m-d H:i:s'), 'id' => $user['id']]);
+        } catch (PDOException) {
+        }
+    }
+    unset($user['account_status'], $user['last_seen_at']);
+
+    // Admin accounts are always on the paid admin plan (checked once per sign-in).
+    if ($user['is_admin'] && ($_SESSION['_admin_plan_ok'] ?? null) !== (int) $user['id']) {
+        try {
+            (new App\Services\AdminAccountService($pdo))->ensureAdminPlan((int) $user['id']);
+            $_SESSION['_admin_plan_ok'] = (int) $user['id'];
+        } catch (Throwable) {
+        }
+    }
+
+    return $user;
+}
+
+function set_flash_message(string $type, string $message): void
+{
+    $_SESSION['_flash_message'] = ['type' => $type, 'message' => $message];
+}
+
+function take_flash_message(): ?array
+{
+    $message = $_SESSION['_flash_message'] ?? null;
+    unset($_SESSION['_flash_message']);
+
+    return is_array($message) ? $message : null;
+}
+
+function render(string $template, array $data = [], int $status = 200): void
+{
+    http_response_code($status);
+    $viewPath = dirname(__DIR__) . '/resources/views/' . $template . '.php';
+    if (!is_file($viewPath)) {
+        throw new RuntimeException('Requested view does not exist.');
+    }
+
+    $data['user'] ??= current_user();
+    $data['csrfToken'] = Csrf::token();
+    $data['appName'] = Env::get('APP_NAME', 'ONSLO AI');
+    $data['supportEmail'] = Env::get('SUPPORT_EMAIL', 'support@onslo.ai');
+    extract($data, EXTR_SKIP);
+
+    ob_start();
+    require $viewPath;
+    $content = (string) ob_get_clean();
+    require dirname(__DIR__) . '/resources/views/layout.php';
+}
+
+/** Inner SVG markup for a named stroke icon (see resources/views/partials/icons.php). */
+function icon_paths(string $name): string
+{
+    static $paths = null;
+    $paths ??= require dirname(__DIR__) . '/resources/views/partials/icons.php';
+
+    return $paths[$name] ?? $paths['app'];
+}
+
+/** A plain stroke icon. Used on the blue top bar and for small controls. */
+function icon_svg(string $name, string $class = 'nav-icon'): string
+{
+    return '<svg class="' . e($class) . '" viewBox="0 0 24 24" aria-hidden="true">' . icon_paths($name) . '</svg>';
+}
+
+/** Each icon's own tile color. Anything unlisted falls back to slate. */
+const ICON_TILE_COLORS = [
+    'dashboard' => 'blue', 'assistant' => 'violet', 'robot' => 'violet', 'storage' => 'teal', 'drive' => 'cyan',
+    'calendar' => 'red', 'messenger' => 'green', 'mail-new' => 'green', 'mail-read' => 'lime', 'priority' => 'orange',
+    'compose' => 'sky', 'wordbase' => 'blue', 'spreadsheets' => 'cyan', 'codebase' => 'slate', 'appzone' => 'orange',
+    'developer' => 'stone', 'billing' => 'amber', 'settings' => 'gray', 'gear' => 'gray', 'help' => 'sky',
+    'bell' => 'amber', 'headset' => 'pink', 'overview' => 'purple', 'clock' => 'cyan', 'weather' => 'sky',
+    'pages' => 'fuchsia', 'apps' => 'blue', 'widgets' => 'violet', 'more' => 'slate', 'copy' => 'teal',
+    'trash' => 'rose', 'note' => 'stone', 'window' => 'indigo', 'link' => 'sky', 'home' => 'orange',
+    'star' => 'amber', 'heart' => 'rose', 'globe' => 'emerald', 'folder' => 'cyan', 'users' => 'purple', 'team' => 'purple',
+    'admin' => 'red', 'lock' => 'red', 'terminal' => 'slate', 'activity' => 'green', 'eye' => 'blue', 'search' => 'slate', 'welcome' => 'pink', 'app' => 'slate', 'logout' => 'gray',
+];
+
+const ICON_TILE_PALETTE = ['blue', 'violet', 'teal', 'cyan', 'red', 'green', 'lime', 'orange', 'sky', 'indigo', 'emerald',
+    'slate', 'stone', 'amber', 'gray', 'pink', 'purple', 'fuchsia', 'rose', 'yellow'];
+
+/** A square tile in the icon's own color with a white icon. Pass $color to override. */
+function icon_tile(string $name, string $size = '', ?string $color = null): string
+{
+    $color = in_array($color, ICON_TILE_PALETTE, true) ? $color : (ICON_TILE_COLORS[$name] ?? 'slate');
+
+    // Wordbase, Notes and Spreadsheets always use their own app colours (see .app-icon-* in app.css).
+    $appIcon = in_array($name, ['wordbase', 'note', 'spreadsheets'], true) ? ' app-icon-' . $name : '';
+
+    return '<span class="icon-tile tile-' . $color . $appIcon . ($size !== '' ? ' icon-tile-' . e($size) : '') . '" aria-hidden="true">'
+        . icon_svg($name, 'icon-tile-svg') . '</span>';
+}
+
+function user_avatar(int|string $userId, string $name, string $size = ''): string
+{
+    $parts = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $initials = $parts === [] ? '?' : mb_strtoupper(mb_substr($parts[0], 0, 1));
+    if (count($parts) > 1) {
+        $initials .= mb_strtoupper(mb_substr($parts[count($parts) - 1], 0, 1));
+    }
+    $color = hexdec(substr(hash('sha256', (string) $userId), 0, 8)) % 8;
+    $class = 'avatar user-avatar avatar-color-' . $color . ($size !== '' ? ' avatar-' . e($size) : '');
+
+    return '<span class="' . $class . '" title="' . e($name) . '" aria-label="' . e($name) . '">' . e($initials) . '</span>';
+}
+
+/** A safe AppZone picture path: a built-in AppZone image or an uploaded .app listing image. */
+function appzone_image_url(mixed $path, string $fallback = '/assets/images/appzone/default.svg'): string
+{
+    if (!is_string($path) || str_contains($path, '..') || preg_match('/[\s"<>\\\\]/', $path) === 1) {
+        return $fallback;
+    }
+
+    return str_starts_with($path, '/assets/images/appzone/') || str_starts_with($path, '/uploads/appzone/') ? $path : $fallback;
+}
+

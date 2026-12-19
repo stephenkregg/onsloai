@@ -1,0 +1,14 @@
+# Used when the whole project is uploaded into public_html (shared hosting such as
+# GoDaddy cPanel). Every request is sent into public/, so .env, var/, vendor/, app/
+# and other private files can never be downloaded from the website.
+# If the domain's document root already points at public/, this file is not used.
+
+Options -Indexes
+
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteCond %{REQUEST_URI} !^/public/
+RewriteRule ^(.*)$ public/$1 [L]

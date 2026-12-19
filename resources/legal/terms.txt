@@ -1,0 +1,66 @@
+# Terms of Service
+
+Last updated: [date]
+
+These Terms of Service ("Terms") are an agreement between you and [Business legal name] ("ONSLO AI", "we", "us"), which runs the ONSLO AI website and apps at onsloai.com (the "Service"). By creating an account or using the Service, you agree to these Terms. If you don't agree, please don't use the Service.
+
+# Your account
+
+- You must be at least [13/18] years old to use the Service.
+- Give accurate information when you sign up, and keep your password private. You're responsible for everything done with your account.
+- Tell us right away at support@onsloai.com if you think someone else is using your account.
+
+# Plans, payments, and renewals
+
+- Some features are free. Paid plans (such as Host Member plans), extra storage packages, AI tokens, and some apps cost money.
+- Payments are processed by Stripe. Subscriptions renew automatically each month or year until you cancel. You can cancel any time; access continues until the end of the period you paid for.
+- Prices may change. We'll tell you before a price change affects your subscription.
+- Except where the law requires otherwise, payments are not refundable.
+
+# Teams
+
+Host Members can invite Team Members, who can use the host's shared storage, calendar, and messaging. If the host's paid plan ends, the team is paused until the host renews.
+
+# Your content and storage
+
+- You own the files and content you put in ONSLO AI. You give us permission to store, copy, and show them only as needed to run the Service for you.
+- Storage limits depend on your plan and any packages you buy.
+- Don't upload anything illegal, harmful, or that you don't have the right to share.
+
+# AppZone and developers
+
+- Apps in AppZone may be made by other developers. They are responsible for their apps.
+- Developers earn 85% of each paid sale of their app; ONSLO AI keeps a 15% fee. Earnings are paid after 30 days, on the 1st or 15th of the month, by Cash App, to the $cashtag the developer provides.
+- We may remove any app from AppZone.
+
+# Support access to your account
+
+To help you, keep the Service safe, investigate fraud or abuse, or meet legal requirements, our support staff may view your account as you see it ("Remote View"). We normally ask your permission first through a pop-up in the app. In urgent cases (for example, security, fraud, or legal reasons) we may view your account without asking first. Remote View is read-only, limited to one hour at a time, and every access is recorded.
+
+# Acceptable use
+
+Don't misuse the Service: no breaking the law, harassing others, sending spam, trying to break into accounts or systems, or overloading the Service.
+
+# Suspending or closing accounts
+
+You can stop using the Service at any time. We may suspend or close accounts that break these Terms. When an account is deleted, its files are removed; we keep a basic record of the account for our records.
+
+# The Service is provided "as is"
+
+We work hard to keep ONSLO AI running and your files safe, but the Service is provided "as is" without warranties of any kind. Keep your own copies of important files. AI answers can be wrong; check anything important.
+
+# Limitation of liability
+
+To the fullest extent the law allows, ONSLO AI is not liable for indirect or consequential losses, and our total liability for any claim is limited to the amount you paid us in the 12 months before the claim.
+
+# Changes to these Terms
+
+We may update these Terms. If we make important changes, we'll let you know in the app or by email. Using the Service after changes means you accept them.
+
+# Governing law
+
+These Terms are governed by the laws of [State], United States.
+
+# Contact
+
+Questions? Email support@onsloai.com or write to [Business legal name], [mailing address].
