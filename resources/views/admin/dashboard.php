@@ -128,10 +128,8 @@
                             <button class="button" type="submit">Update</button>
                         </form>
                     <?php else: ?>
-                        <div class="site-action site-action-note">
-                            <button class="button" type="button" disabled>Update</button>
-                            <small>Needs a GitHub token in <code>.env</code> (<code>GITHUB_DEPLOY_TOKEN</code>).</small>
-                        </div>
+                        <?php // No GitHub: updates go from builder.onsloai.com through Admin → Settings → Update Live Site. ?>
+                        <a class="button site-action" href="/admin/settings?tab=update">Update</a>
                     <?php endif; ?>
                 </div>
                 <?php if (!$pinIsSet): ?>

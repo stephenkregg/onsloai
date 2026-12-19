@@ -303,7 +303,7 @@
             <dl class="settings-list">
                 <dt>Status</dt><dd><span class="health-dot <?= $info['offline'] ? 'health-black' : 'health-dark-green' ?>"></span> <?= $info['offline'] ? 'Offline since ' . e((string) $info['offline_since']) . ' UTC' : 'Online' ?></dd>
                 <dt>Last updated</dt><dd><?= $info['last_update'] !== null ? e($info['last_update']['deployed_at']) . ' UTC · version <code>' . e($info['last_update']['commit']) . '</code>' : 'Not recorded yet' ?></dd>
-                <dt>Update button</dt><dd><?= $info['can_update'] ? 'Ready (GitHub token set)' : 'Needs GITHUB_DEPLOY_TOKEN in .env' ?></dd>
+                <dt>Updates</dt><dd><?= $info['can_update'] ? 'From GitHub (token set), or from builder.onsloai.com' : 'From builder.onsloai.com: Update Live Site tab' ?></dd>
                 <dt>Website address</dt><dd><?= e($info['app_url'] !== '' ? $info['app_url'] : 'APP_URL not set') ?></dd>
                 <dt>Debug mode</dt><dd><?= $info['debug'] ? 'On (turn off before launch)' : 'Off' ?></dd>
             </dl>
