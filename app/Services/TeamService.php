@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\Env;
 use PDO;
 use RuntimeException;
 
@@ -225,7 +226,8 @@ final class TeamService
         (new CalendarService($this->pdo))->syncCalendar((int) $calendarId);
     }
 
-    public function invite(int $hostUserId, string $email): void
+    /** Saves the invitation, then emails it. Returns the email result from MailService ("sent", "email not set up", or "failed: …"). */
+    public function invite(int $hostUserId, string $email): string
     {
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) {
@@ -283,6 +285,38 @@ final class TeamService
                 $this->pdo->rollBack();
             }
             throw $exception;
+        }
+
+        return $this->sendInvitationEmail($hostUserId, $email);
+    }
+
+    /** Emails a saved invitation. Never throws: the invitation stays valid even if the email fails. */
+    private function sendInvitationEmail(int $hostUserId, string $email): string
+    {
+        try {
+            $host = $this->pdo->prepare('SELECT first_name, last_name FROM users WHERE id = :user_id');
+            $host->execute(['user_id' => $hostUserId]);
+            $row = $host->fetch(PDO::FETCH_ASSOC) ?: [];
+            $hostName = trim((string) ($row['first_name'] ?? '') . ' ' . (string) ($row['last_name'] ?? ''));
+            $hostName = $hostName !== '' ? $hostName : 'A teammate';
+
+            $appUrl = Env::get('APP_URL', '');
+            $baseUrl = is_string($appUrl) && $appUrl !== '' ? rtrim($appUrl, '/') : 'https://www.onsloai.com';
+
+            $text = "Hi,\n\n"
+                . "{$hostName} invited you to join their team on ONSLO AI.\n\n"
+                . "To accept:\n"
+                . "1. Sign in, or create an account, using this email address ({$email}).\n"
+                . "2. Open Team and choose Accept.\n\n"
+                . "Sign in: {$baseUrl}/login\n"
+                . "Create an account: {$baseUrl}/register\n"
+                . "Team page: {$baseUrl}/team\n\n"
+                . "If you weren't expecting this, you can ignore this email or decline the invitation from the Team page.\n\n"
+                . "— ONSLO AI";
+
+            return (new MailService($this->pdo))->send($email, "{$hostName} invited you to their ONSLO AI team", $text);
+        } catch (\Throwable) {
+            return 'failed: the email could not be prepared';
         }
     }
 
