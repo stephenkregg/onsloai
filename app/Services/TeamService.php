@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\Env;
 use PDO;
 use RuntimeException;
 
@@ -284,6 +285,34 @@ final class TeamService
             }
             throw $exception;
         }
+    }
+
+    /**
+     * Emails a pending team invitation through Resend.
+     * Returns MailService's status ("sent", "email not set up", "failed: …"). Never throws.
+     */
+    public function sendInvitationEmail(int $hostUserId, string $email): string
+    {
+        $email = strtolower(trim($email));
+        $host = $this->pdo->prepare('SELECT first_name, last_name, email FROM users WHERE id = :user_id');
+        $host->execute(['user_id' => $hostUserId]);
+        $hostRow = $host->fetch(PDO::FETCH_ASSOC) ?: [];
+        $hostName = trim(preg_replace('/\s+/', ' ', ($hostRow['first_name'] ?? '') . ' ' . ($hostRow['last_name'] ?? '')) ?? '');
+        if ($hostName === '') {
+            $hostName = (string) ($hostRow['email'] ?? 'Someone');
+        }
+
+        $appUrl = rtrim((string) Env::get('APP_URL', ''), '/');
+        $text = "Hi,\n\n{$hostName} has invited you to join their team on ONSLO AI.\n\n";
+        if ($appUrl !== '') {
+            $text .= "To accept, sign in with this email address ({$email}) and open Team:\n{$appUrl}/team\n\n"
+                . "New to ONSLO AI? Create your account with this email address first:\n{$appUrl}/register\n\n";
+        } else {
+            $text .= "To accept, sign in to ONSLO AI with this email address ({$email}) and open Team.\n\n";
+        }
+        $text .= "If you weren't expecting this, you can ignore this email.\n\n— ONSLO AI";
+
+        return (new MailService($this->pdo))->send($email, $hostName . ' invited you to their ONSLO AI team', $text);
     }
 
         public function createPhoneInvitation(int $hostUserId, string $phone): string

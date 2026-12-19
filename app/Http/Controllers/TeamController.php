@@ -46,11 +46,13 @@ final class TeamController
         }
 
         try {
-            (new TeamService(app_db()))->invite(
-                (int) $user['id'],
-                is_string($_POST['email'] ?? null) ? $_POST['email'] : ''
-            );
-            set_flash_message('success', 'Invitation created. The invitee can accept it from Team after signing in with that email.');
+            $teams = new TeamService(app_db());
+            $email = is_string($_POST['email'] ?? null) ? $_POST['email'] : '';
+            $teams->invite((int) $user['id'], $email);
+            $emailStatus = $teams->sendInvitationEmail((int) $user['id'], $email);
+            set_flash_message('success', $emailStatus === 'sent'
+                ? 'Invitation sent by email. The invitee can accept it from Team after signing in with that email.'
+                : 'Invitation created, but the email was not sent (' . $emailStatus . '). The invitee can still accept it from Team after signing in with that email.');
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }

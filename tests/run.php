@@ -748,6 +748,10 @@ assertTrue(
 );
 $teamService->createTeam((int) $user['id']);
 $teamService->invite((int) $user['id'], $teamInvitee['email']);
+assertTrue(
+    $teamService->sendInvitationEmail((int) $user['id'], $teamInvitee['email']) === 'email not set up',
+    'Invitation emails must report, not throw, when Resend is not configured.'
+);
 $teamInvitationId = (int) $pdo->query(
     "SELECT id FROM team_invitations WHERE email = 'team.member@example.com'"
 )->fetchColumn();
