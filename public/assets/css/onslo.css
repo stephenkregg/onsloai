@@ -468,6 +468,7 @@ a.ui-list__item:hover .ui-list__title { color: var(--onslo-blue-ink); }
 .system-overview-files summary { cursor: pointer; color: var(--onslo-accent, #2f8cff); }
 .system-overview-files ul { margin: 6px 0 0; padding-left: 18px; color: var(--onslo-text-2); }
 .system-overview-rollback { margin: 0 0 0 auto; }
+.system-overview-auto { order: 3; flex-basis: 100%; display: flex; align-items: center; gap: 6px; }
 @media (max-width: 760px) { .system-overview-strip { grid-template-columns: minmax(0, 1fr); } .system-overview-head { flex-wrap: wrap; } }
 
 /* Settings → Update the live site (Super Admins) */

@@ -62,10 +62,18 @@ if [ -z "$PHP" ]; then
     exit 1
 fi
 
-if ! command -v git >/dev/null 2>&1; then
+GIT=""
+for candidate in git /usr/bin/git /usr/local/bin/git /usr/local/cpanel/3rdparty/bin/git; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        GIT="$(command -v "$candidate")"
+        break
+    fi
+done
+if [ -z "$GIT" ]; then
     log "Not updated: git is not available on this hosting account."
     exit 1
 fi
+git() { "$GIT" "$@"; }
 
 # Download (first time) or check for a newer version.
 if [ ! -d "$SOURCE/.git" ]; then

@@ -61,3 +61,26 @@ and press **Fix** on "database updates".
 2. Check it there.
 3. Go to **Admin → Settings → Update Live Site** on the builder site (Super Admins only). www.onsloai.com changes right away.
 4. If something looks wrong, press **Roll back** on the same tab.
+
+## Automatic updates of builder.onsloai.com from GitHub
+
+Claude (or anyone working on the code) runs `scripts/publish-dist.sh "What changed"` after committing.
+That builds a ready-to-run copy (with `vendor/`, without tests and docs) and pushes it to the
+`builder-dist` branch of stephenkregg/onsloai.
+
+On the hosting account, a cPanel cron job runs every 5 minutes:
+
+    */5 * * * *  bash $HOME/builder.onsloai.com/bin/pull-update.sh
+
+Each run downloads `builder-dist` into `~/onslo-dist` (first time) or checks it for a newer version.
+When there is one, `bin/install-update.php` installs it into the builder folder with the same steps as
+Update: database updates first (SQLite backed up), then only changed code files. `.env`, `var/` and
+uploads are never touched. When nothing is new, the run does nothing.
+
+- History: `var/pull-update.log` in the builder folder; the newest line also shows on System Overview.
+- Run it by hand (prints what happens): `bash ~/builder.onsloai.com/bin/pull-update.sh --now`
+- Different PHP for cron: put `ONSLO_PHP=/opt/cpanel/ea-php83/root/usr/bin/php` before `bash`.
+- The repository is public, so no key is needed. If it becomes private, add a read-only deploy key and set
+  `ONSLO_REPO=git@github.com:stephenkregg/onsloai.git` in the cron line.
+
+www.onsloai.com never updates by itself: an admin checks builder.onsloai.com and presses Update on System Overview.

@@ -150,6 +150,7 @@ final class AdminController
             // Update (builder.onsloai.com → www.onsloai.com) lives only here, on System Overview.
             'publish' => $section === 'overview' ? \App\Services\SitePublishService::fromEnv(dirname(__DIR__, 3))->status() : null,
             'isBuilder' => trim((string) \App\Support\Env::get('LIVE_SITE_PATH', '')) !== '',
+            'autoUpdate' => $section === 'overview' ? self::autoUpdateStatus(dirname(__DIR__, 3)) : null,
             'user' => $admin,
             'sections' => self::SECTIONS,
             'section' => $section,
@@ -605,6 +606,26 @@ final class AdminController
         $history[] = $entry;
         $_SESSION['_admin_terminal'] = array_slice($history, -30);
         redirect('/admin?section=terminal#terminal-end');
+    }
+
+    /**
+     * The builder's automatic update from GitHub (bin/pull-update.sh, run by cron): the newest line of its log.
+     *
+     * @return array{at: string, text: string, ok: bool}|null null when it has never run on this site
+     */
+    public static function autoUpdateStatus(string $root): ?array
+    {
+        $log = $root . '/var/pull-update.log';
+        if (!is_file($log)) {
+            return null;
+        }
+        $lines = array_values(array_filter(array_map('trim', (array) @file($log)), static fn (string $line): bool => preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC  /', $line) === 1));
+        if ($lines === []) {
+            return null;
+        }
+        $last = end($lines);
+
+        return ['at' => substr($last, 0, 19), 'text' => substr($last, 25), 'ok' => !str_contains($last, 'Not updated') && !str_contains($last, 'Not installed')];
     }
 
     /** Terminal asks for the Admin PIN once when it is opened; it then stays open for this sign-in. */

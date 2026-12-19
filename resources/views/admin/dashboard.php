@@ -130,6 +130,14 @@
                                 </details>
                             <?php endif; ?>
                         <?php endif; ?>
+                        <span class="field-hint system-overview-auto">
+                            <?php if ($autoUpdate === null): ?>
+                                Automatic updates from GitHub: not set up yet (add the cron job).
+                            <?php else: ?>
+                                <span class="health-dot <?= $autoUpdate['ok'] ? 'health-dark-green' : 'health-orange' ?>"></span>
+                                <span>Automatic update from GitHub, <time datetime="<?= e(gmdate('c', (int) strtotime($autoUpdate['at'] . ' UTC'))) ?>"><?= e(date('M j, g:i A', (int) strtotime($autoUpdate['at'] . ' UTC'))) ?></time>: <?= e($autoUpdate['text']) ?></span>
+                            <?php endif; ?>
+                        </span>
                         <?php if ($publish['backups'] !== [] && $pinIsSet): $last = $publish['backups'][0]; ?>
                             <form class="system-overview-rollback" method="post" action="/admin/publish/rollback" data-pin data-confirm="Put back the code of www.onsloai.com from before the update on <?= e($last['created']) ?> UTC? Database updates stay in place; they only add, so the previous code works with them.">
                                 <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
