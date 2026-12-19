@@ -17,7 +17,7 @@ $person = static fn (array $row, string $prefix = ''): string => trim(($row[$pre
         <div>
             <p class="eyebrow">FINANCIAL</p>
             <h2>One database update needed</h2>
-            <p>Open <a href="/admin?section=terminal">Terminal</a>, type <code>migrate</code>, enter your PIN, and click Run. Then come back here.</p>
+            <p>Open <a href="/admin?section=terminal">Terminal</a>, type <code>migrate</code> and click Run. Then come back here.</p>
         </div>
     </section>
 <?php elseif ($financial['tab'] === 'overview'): ?>
@@ -168,7 +168,7 @@ $person = static fn (array $row, string $prefix = ''): string => trim(($row[$pre
                     </div>
                     <div class="payout-amount"><strong><?= e($money($row['amount'])) ?></strong><small><?= e($money($row['gross'])) ?> sales − <?= e($money($row['fees'])) ?> fee</small></div>
                 </div>
-                <form class="member-form payout-form" method="post" action="/admin/financial/pay" data-pin data-confirm="Record that you paid <?= e($money($row['amount'])) ?> to <?= e($person($row)) ?> by Cash App?">
+                <form class="member-form payout-form" method="post" action="/admin/financial/pay" data-confirm="Record that you paid <?= e($money($row['amount'])) ?> to <?= e($person($row)) ?> by Cash App?">
                     <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                     <input type="hidden" name="developer_id" value="<?= e((string) $row['developer_user_id']) ?>">
                     <label>Cash App $cashtag <input name="cashtag" maxlength="21" required placeholder="$JaneDoe" value="<?= e((string) ($row['last_cashtag'] ?? '')) ?>"></label>

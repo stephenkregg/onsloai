@@ -1728,6 +1728,8 @@ img, svg { max-width: 100%; }
 .term-run { padding: 2px 12px; border: 1px solid #334155; border-radius: 6px; background: #1f2937; color: #d1fadf; font: inherit; cursor: pointer; }
 .term-commands { display: grid; gap: 4px; margin-top: 12px; font-size: 12px; color: var(--muted); }
 .pin-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.term-unlock { padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+.term-unlock label { flex-basis: 100%; }
 .pin-form input { width: 90px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; letter-spacing: .3em; text-align: center; }
 .console-head .button { white-space: nowrap; }
 .demo-tools-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }

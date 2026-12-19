@@ -62,7 +62,7 @@
                         <p class="eyebrow">WEBSITE</p>
                         <strong><span class="health-dot <?= $site['offline'] ? 'health-black' : 'health-dark-green' ?>"></span> <?= $site['offline'] ? 'Offline' : 'Online' ?></strong>
                         <span><?= $site['offline'] ? 'Since ' . e((string) $site['offline_since']) . ' UTC' : 'Everyone can use it' ?></span>
-                        <form method="post" action="/admin/site-status" data-pin data-confirm="<?= $site['offline'] ? 'Turn the website back ON for everyone?' : 'Turn the website OFF? Visitors will see a back soon page.' ?>">
+                        <form method="post" action="/admin/site-status" data-confirm="<?= $site['offline'] ? 'Turn the website back ON for everyone?' : 'Turn the website OFF? Visitors will see a back soon page.' ?>">
                             <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                             <input type="hidden" name="status" value="<?= $site['offline'] ? 'online' : 'offline' ?>">
                             <button class="button button-small <?= $site['offline'] ? '' : 'button-danger' ?>" type="submit"><?= $site['offline'] ? 'Go online' : 'Go offline' ?></button>
@@ -98,7 +98,7 @@
                                     <strong><?= e($issue['title']) ?></strong>
                                     <span><?= e($issue['detail']) ?></span>
                                 </div>
-                                <form class="health-fix-form" method="post" action="/admin/health/fix"<?= App\Services\HealthFixService::needsPin($issue['key']) ? ' data-pin data-confirm="Let ONSLO AI try to fix: ' . e($issue['title']) . '?"' : '' ?>>
+                                <form class="health-fix-form" method="post" action="/admin/health/fix">
                                     <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                                     <input type="hidden" name="issue" value="<?= e($issue['key']) ?>">
                                     <button class="health-fix" type="submit" data-busy-text="Fixing…">Fix</button>
@@ -131,7 +131,7 @@
                     </table>
                 </details>
                 <?php if (!$pinIsSet): ?>
-                    <p class="field-hint">Go offline and Update ask for your Admin PIN. Create it on the <a href="/admin/settings?tab=security">Security</a> tab first.</p>
+                    <p class="field-hint">Update asks for your Admin PIN. Create it on the <a href="/admin/settings?tab=security">Security</a> tab first.</p>
                 <?php endif; ?>
             </section>
 
@@ -194,13 +194,21 @@
                     <div>
                         <p class="eyebrow">WEBSITE COMMANDS</p>
                         <h2>Terminal</h2>
-                        <p>Runs the website's own commands (the same as <code>php bin/console</code>). Commands marked [PIN] change data and need your Admin PIN. For anything else, use Terminal in cPanel.</p>
+                        <p>Runs the website's own commands (the same as <code>php bin/console</code>). Asks for your Admin PIN once when you open it. For anything else, use Terminal in cPanel.</p>
                     </div>
                     <form method="post" action="/admin/terminal/clear">
                         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                         <button class="button button-secondary" type="submit">Clear</button>
                     </form>
                 </div>
+                <?php if (!$terminalUnlocked && $pinIsSet): ?>
+                    <form class="pin-form term-unlock" method="post" action="/admin/terminal/unlock">
+                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                        <label for="terminal-pin">Enter your Admin PIN to open Terminal. You won't be asked again until you sign out.</label>
+                        <input id="terminal-pin" type="password" name="pin" inputmode="numeric" maxlength="4" pattern="\d{4}" required autofocus autocomplete="off" placeholder="PIN" aria-label="Admin PIN">
+                        <button class="button" type="submit">Open Terminal</button>
+                    </form>
+                <?php elseif ($terminalUnlocked): ?>
                 <div class="admin-term">
                     <div class="term-line term-muted">ONSLO AI terminal. Type help and press Enter.</div>
                     <?php foreach (array_reverse($terminalHistory) as $entry): ?>
@@ -211,13 +219,13 @@
                         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                         <span class="term-prompt">admin@onsloai:~$</span>
                         <input class="term-input" type="text" name="command" autocomplete="off" spellcheck="false" autofocus aria-label="Command" placeholder="help">
-                        <input class="term-pin" type="password" name="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="PIN" aria-label="Admin PIN (only for [PIN] commands)">
                         <button class="term-run" type="submit">Run</button>
                     </form>
                 </div>
+                <?php endif; ?>
                 <div class="term-commands">
-                    <?php foreach ($terminalCommands as $commandName => [$needsPin, $description]): ?>
-                        <span><code><?= e($commandName) ?></code> <?= e($description) ?><?= $needsPin ? ' <strong>[PIN]</strong>' : '' ?></span>
+                    <?php foreach ($terminalCommands as $commandName => [, $description]): ?>
+                        <span><code><?= e($commandName) ?></code> <?= e($description) ?></span>
                     <?php endforeach; ?>
                 </div>
             </section>

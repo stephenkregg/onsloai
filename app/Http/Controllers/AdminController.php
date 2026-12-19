@@ -135,6 +135,7 @@ final class AdminController
             'consoleOnline' => $section === 'console' ? (new \App\Services\ActivityFeedService(app_db()))->onlineUsers() : [],
             'terminalHistory' => $section === 'terminal' ? array_reverse((array) ($_SESSION['_admin_terminal'] ?? [])) : [],
             'terminalCommands' => \App\Services\AdminTerminalService::COMMANDS,
+            'terminalUnlocked' => self::terminalUnlocked(),
             'pinIsSet' => (new \App\Services\AdminPinService(app_db()))->isSet(),
             'healthFixReport' => $section === 'overview' ? $this->takeHealthFixReport() : null,
             'site' => $section === 'overview' ? (function (): array {
@@ -309,7 +310,6 @@ final class AdminController
             return;
         }
         try {
-            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $targetId = (int) ($_POST['id'] ?? 0);
             $service = new \App\Services\RemoteViewService(app_db());
             $member = $service->member($targetId);
@@ -329,7 +329,6 @@ final class AdminController
             return;
         }
         try {
-            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $service = new \App\Services\RemoteViewService(app_db());
             $override = ($_POST['mode'] ?? '') === 'override';
             if ($override) {
@@ -370,7 +369,6 @@ final class AdminController
             if (($_POST['confirm_paid'] ?? '') !== 'yes') {
                 throw new InvalidArgumentException('Tick the box to confirm you already sent this payment by Cash App.');
             }
-            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $result = (new \App\Services\FinancialLedgerService(app_db()))->payDeveloper(
                 (int) $admin['id'],
                 (int) ($_POST['developer_id'] ?? 0),
@@ -461,7 +459,6 @@ final class AdminController
             return;
         }
         try {
-            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $offline = ($_POST['status'] ?? '') === 'offline';
             (new \App\Services\SiteStatusService(app_db(), dirname(__DIR__, 3)))->setOffline($offline);
             $this->auditSafely((int) $admin['id'], 'site.' . ($offline ? 'offline' : 'online'), 'Website turned ' . ($offline ? 'offline' : 'online'));
@@ -496,9 +493,6 @@ final class AdminController
             if ($issue === null) {
                 set_flash_message('success', 'That problem is already gone.');
                 redirect('/admin?section=overview');
-            }
-            if (\App\Services\HealthFixService::needsPin($key)) {
-                (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             }
             $report = (new \App\Services\HealthFixService(app_db(), $configs, $storage, $root))->fix($issue);
             $_SESSION['_health_fix_report'] = $report;
@@ -589,14 +583,15 @@ final class AdminController
         if ($admin === null || !$this->validateCsrf()) {
             return;
         }
+        if (!self::terminalUnlocked()) {
+            set_flash_message('error', 'Enter your Admin PIN to open Terminal.');
+            redirect('/admin?section=terminal');
+        }
         $line = (string) ($_POST['command'] ?? '');
         $terminal = new \App\Services\AdminTerminalService(app_db(), dirname(__DIR__, 3));
         $entry = ['command' => trim($line), 'time' => gmdate('H:i:s'), 'code' => 1, 'output' => ''];
         try {
             $parts = $terminal->parse($line);
-            if ($terminal->needsPin($parts)) {
-                (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
-            }
             $result = $terminal->run($parts);
             $entry['code'] = $result['code'];
             $entry['output'] = $result['output'];
@@ -608,6 +603,29 @@ final class AdminController
         $history[] = $entry;
         $_SESSION['_admin_terminal'] = array_slice($history, -30);
         redirect('/admin?section=terminal#terminal-end');
+    }
+
+    /** Terminal asks for the Admin PIN once when it is opened; it then stays open for this sign-in. */
+    public static function terminalUnlocked(): bool
+    {
+        return ($_SESSION['_admin_terminal_unlocked'] ?? false) === true;
+    }
+
+    public function unlockTerminal(): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            $_SESSION['_admin_terminal_unlocked'] = true;
+            $this->auditSafely((int) $admin['id'], 'terminal.open', 'Terminal opened with the Admin PIN');
+            redirect('/admin?section=terminal#terminal-end');
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+            redirect('/admin?section=terminal');
+        }
     }
 
     public function clearTerminal(): void
@@ -774,9 +792,6 @@ final class AdminController
         $page = (string) ($_POST['page'] ?? '');
         $action = (string) ($_POST['action'] ?? 'save');
         try {
-            if ($action === 'publish' || $action === 'unpublish') {
-                (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
-            }
             (new \App\Services\LegalPageService(app_db()))->save($page, (string) ($_POST['text'] ?? ''), $action === 'publish', $action === 'unpublish');
             $title = \App\Services\LegalPageService::PAGES[$page];
             $this->auditSafely((int) $admin['id'], 'legal.' . $action, $title);
@@ -840,7 +855,6 @@ final class AdminController
         $configs = $this->integrationConfigs();
 
         try {
-            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $configs->save($provider, $_POST);
             if (($_POST['action'] ?? '') === 'test') {
                 $credentials = $configs->requiredCredentials($provider);
@@ -869,7 +883,6 @@ final class AdminController
         }
 
         try {
-            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $this->launchService($this->integrationConfigs())->markLaunchReady();
             set_flash_message(
                 'success',

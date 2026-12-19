@@ -219,6 +219,7 @@ $router->post('/admin/publish/rollback', [$admin, 'rollbackPublish']);
 $router->post('/admin/health/fix', [$admin, 'fixHealthIssue']);
 $router->post('/admin/terminal/run', [$admin, 'runTerminal']);
 $router->post('/admin/terminal/clear', [$admin, 'clearTerminal']);
+$router->post('/admin/terminal/unlock', [$admin, 'unlockTerminal']);
 $router->post('/admin/pin', [$admin, 'setPin']);
 $router->get('/admin/settings', [$admin, 'settings']);
 $router->post('/admin/integrations/save', [$admin, 'saveIntegration']);

@@ -34,7 +34,7 @@
             <?php if ($status['last_test_message'] !== null): ?>
                 <p class="provider-test-note <?= $status['verified_at'] !== null ? 'success' : 'error' ?>"><?= e($status['last_test_message']) ?></p>
             <?php endif; ?>
-            <form method="post" action="/admin/integrations/save" class="provider-form" data-pin>
+            <form method="post" action="/admin/integrations/save" class="provider-form">
                 <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                 <input type="hidden" name="provider" value="<?= e($providerKey) ?>">
                 <?php foreach ($definition['fields'] as $field => $metadata): ?>

@@ -17,7 +17,7 @@
         <h2>Add an AppZone item</h2>
         <p>Free items are available at no cost; paid items are billed monthly. Use a local SVG under <code>/assets/images/appzone/</code> for the app preview image, or leave it blank for the default artwork.</p>
     </div>
-    <form class="settings-form" method="post" action="/admin/appzone/create">
+    <form class="settings-form" method="post" action="/admin/appzone/create" data-pin>
         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
         <label>App name <input type="text" name="name" maxlength="120" required></label>
         <label>Description <textarea name="description" rows="3" maxlength="2000"></textarea></label>
@@ -54,7 +54,7 @@
                             <td><?= e((string) $item['install_count']) ?></td>
                             <td><?= (int) $item['is_published'] === 1 ? 'Published' : 'Draft' ?></td>
                             <td>
-                                <form method="post" action="/admin/appzone/publish">
+                                <form method="post" action="/admin/appzone/publish" data-pin>
                                     <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                                     <input type="hidden" name="app_id" value="<?= e((string) $item['id']) ?>">
                                     <button class="button button-small button-secondary" type="submit"><?= (int) $item['is_published'] === 1 ? 'Unpublish' : 'Publish' ?></button>

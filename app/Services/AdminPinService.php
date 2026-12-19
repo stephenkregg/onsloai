@@ -8,8 +8,8 @@ use PDO;
 use RuntimeException;
 
 /**
- * The 4-digit Admin PIN asked for before major changes: editing or deleting a member, Remote View,
- * plan prices, API keys, publishing legal pages, launch, going offline, updates and developer payouts.
+ * The 4-digit Admin PIN. Asked only for: Update Live Site (and its Roll back), editing or deleting a member,
+ * editing plans, editing AppZone apps, and once when Terminal is opened.
  * Only a hash is stored, in platform_settings, so the PIN never appears in the code or the database in plain text.
  */
 final class AdminPinService

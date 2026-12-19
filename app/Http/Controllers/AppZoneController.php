@@ -400,6 +400,13 @@ final class AppZoneController
             return;
         }
 
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+        } catch (\InvalidArgumentException | \RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+            redirect('/admin/appzone');
+        }
+
         $nameInput = $_POST['name'] ?? '';
         $descriptionInput = $_POST['description'] ?? '';
         $launchUrlInput = $_POST['launch_url'] ?? '';
@@ -446,6 +453,13 @@ final class AppZoneController
     {
         if ($this->requireAdmin() === null || !$this->validateCsrf()) {
             return;
+        }
+
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+        } catch (\InvalidArgumentException | \RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+            redirect('/admin/appzone');
         }
 
         $appId = filter_var($_POST['app_id'] ?? null, FILTER_VALIDATE_INT);

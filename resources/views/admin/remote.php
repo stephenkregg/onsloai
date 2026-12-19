@@ -13,7 +13,7 @@ $statusLabels = [
         <div>
             <p class="eyebrow">REMOTE VIEW</p>
             <h2>One database update needed</h2>
-            <p>Open <a href="/admin?section=terminal">Terminal</a>, type <code>migrate</code>, enter your PIN, and click Run. Then come back here.</p>
+            <p>Open <a href="/admin?section=terminal">Terminal</a>, type <code>migrate</code> and click Run. Then come back here.</p>
         </div>
     </section>
 <?php else: ?>
@@ -38,7 +38,7 @@ $statusLabels = [
                     <code><?= e((string) $result['user_id']) ?></code>
                     <span><?= e((string) $result['email']) ?></span>
                 </div>
-                <form class="remote-ask" method="post" action="/admin/remote/request" data-pin>
+                <form class="remote-ask" method="post" action="/admin/remote/request">
                     <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                     <input type="hidden" name="id" value="<?= e((string) $result['id']) ?>">
                     <input name="reason" maxlength="300" placeholder="Reason shown to the member (optional)">
@@ -46,7 +46,7 @@ $statusLabels = [
                 </form>
                 <details class="remote-override">
                     <summary>Override without asking</summary>
-                    <form method="post" action="/admin/remote/start" data-pin data-confirm="View this account WITHOUT telling the member? This is recorded in the admin log.">
+                    <form method="post" action="/admin/remote/start" data-confirm="View this account WITHOUT telling the member? This is recorded in the admin log.">
                         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                         <input type="hidden" name="mode" value="override">
                         <input type="hidden" name="id" value="<?= e((string) $result['id']) ?>">
@@ -78,7 +78,7 @@ $statusLabels = [
                             <td><?= e(mb_strimwidth((string) $request['reason'], 0, 50, '…')) ?></td>
                             <td>
                                 <?php if ($request['status'] === 'approved'): ?>
-                                    <form class="remote-start" method="post" action="/admin/remote/start" data-pin>
+                                    <form class="remote-start" method="post" action="/admin/remote/start">
                                         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                                         <input type="hidden" name="request_id" value="<?= e((string) $request['id']) ?>">
                                         <button class="button" type="submit"><?= icon_svg('eye', 'nav-icon') ?> Start viewing</button>
