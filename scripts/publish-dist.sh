@@ -24,9 +24,13 @@ trap 'rm -rf "$WORK"' EXIT
 
 # The branch's current state, so each publish is one small commit on top of the last.
 if git -C "$ROOT" ls-remote --exit-code --heads "$REMOTE" "$BRANCH" >/dev/null 2>&1; then
-    git -C "$ROOT" fetch --quiet "$REMOTE" "$BRANCH"
+    for attempt in 1 2 3; do
+        git -C "$ROOT" -c fetch.negotiationAlgorithm=noop fetch --quiet "$REMOTE" "+refs/heads/$BRANCH:refs/dist-base/$BRANCH" && break
+        [ "$attempt" = 3 ] && { echo "Could not download $BRANCH from $REMOTE." >&2; exit 1; }
+        sleep 2
+    done
     git clone --quiet --no-checkout "$ROOT" "$WORK/dist"
-    git -C "$WORK/dist" fetch --quiet "$ROOT" "refs/remotes/$REMOTE/$BRANCH:refs/heads/$BRANCH"
+    git -C "$WORK/dist" fetch --quiet "$ROOT" "refs/dist-base/$BRANCH:refs/heads/$BRANCH"
     git -C "$WORK/dist" checkout --quiet "$BRANCH"
 else
     git init --quiet "$WORK/dist"
@@ -58,4 +62,5 @@ git -C "$WORK/dist" -c user.name="Claude" -c user.email="noreply@anthropic.com" 
 git -C "$ROOT" fetch --quiet "$WORK/dist" "HEAD:refs/dist/$BRANCH"
 git -C "$ROOT" push --quiet "$REMOTE" "+refs/dist/$BRANCH:refs/heads/$BRANCH"
 git -C "$ROOT" update-ref -d "refs/dist/$BRANCH"
+git -C "$ROOT" update-ref -d "refs/dist-base/$BRANCH" 2>/dev/null || true
 echo "Pushed ${COMMIT:0:7} to $BRANCH: $MESSAGE"
