@@ -38,6 +38,8 @@ $downloadBase = $publicView ? '/shared?t=' . rawurlencode((string) ($shareToken 
                 <div class="ai-copy-plain" data-copy-source hidden><?= e($part['body']) ?></div>
                 <button class="ai-document-more" type="button" data-document-toggle>Show all</button>
             </section>
+        <?php elseif ($part['type'] === 'builder' && !$publicView && !empty(current_user()['is_admin'])): ?>
+            <?php require __DIR__ . '/builder.php'; ?>
         <?php elseif ($part['type'] === 'action' && !$publicView): ?>
             <?php
             $actionRow = app_db()->prepare('SELECT * FROM ai_pending_actions WHERE id = :id AND user_id = :user_id');

@@ -38,7 +38,7 @@
             <?php endif; ?>
             <div class="ai-attachments" data-attachment-list hidden></div>
             <label class="sr-only" for="assistant-message">Your message</label>
-            <textarea id="assistant-message" name="message" rows="1" maxlength="4000" placeholder="Message Assistant…" data-assistant-input></textarea>
+            <textarea id="assistant-message" name="message" rows="1" maxlength="<?= !empty($user['is_admin']) ? \App\Http\Controllers\AssistantController::ADMIN_MAX_CHARACTERS : \App\Http\Controllers\AssistantController::MEMBER_MAX_CHARACTERS ?>" placeholder="Message Assistant…" data-assistant-input></textarea>
             <div class="ai-composer-bar">
                 <div class="ai-plus">
                     <button class="ai-round" type="button" data-plus-toggle aria-expanded="false" aria-label="Add photos, videos and files" title="Add"><?= icon_svg('plus', 'ai-round-icon') ?></button>
@@ -54,6 +54,12 @@
                     <input type="file" accept=".pdf,.docx,.txt,.md,.csv,.json,.html,.xml,.js,.ts,.php,.py,.css,.sql,.yml,.yaml,.log" multiple hidden data-file-input="document">
                     <input type="file" name="attachments[]" multiple hidden data-file-carrier>
                 </div>
+                <?php if (!empty($user['is_admin'])): ?>
+                    <label class="ai-builder-toggle" title="Admins only: let the Assistant change ONSLO's code. Changes wait for your review.">
+                        <input type="checkbox" name="builder" value="1" data-builder-toggle>
+                        <span><?= icon_svg('terminal', 'ai-tool-icon') ?> Website builder</span>
+                    </label>
+                <?php endif; ?>
                 <span class="ai-composer-hint" data-composer-hint>Enter to send · Shift+Enter for a new line</span>
                 <button class="ai-round ai-mic" type="button" data-mic aria-pressed="false" aria-label="Talk to type" title="Talk to type"><?= icon_svg('mic', 'ai-round-icon') ?></button>
                 <button class="ai-round ai-send" type="submit" aria-label="Send" title="Send" data-send><?= icon_svg('send', 'ai-round-icon') ?></button>

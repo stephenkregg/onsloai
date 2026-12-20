@@ -10,6 +10,8 @@ use App\Services\AssistantFormatter;
 use App\Services\AssistantImageService;
 use App\Services\AssistantProjectService;
 use App\Services\AssistantToolbox;
+use App\Services\BuilderToolbox;
+use App\Services\GitHubRepoClient;
 use App\Services\ApiSecretCipher;
 use App\Services\IntegrationConfigService;
 use App\Services\ClaudeChatService;
@@ -21,6 +23,8 @@ use RuntimeException;
 final class AssistantController
 {
     private const HISTORY_LIMIT = 12;
+    public const MEMBER_MAX_CHARACTERS = 4000;
+    public const ADMIN_MAX_CHARACTERS = 100000;
 
     public function index(): void
     {
@@ -245,7 +249,10 @@ final class AssistantController
         if ($prompt === '' && $uploads !== []) {
             $prompt = count($uploads) === 1 ? 'Please look at the attached file.' : 'Please look at the attached files.';
         }
-        if ($prompt === '' || mb_strlen($prompt) > 4000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $prompt)) {
+        $isAdmin = !empty($user['is_admin']);
+        // Members: up to 4,000 characters and their AI token allowance. Admins: no token limit and long messages.
+        $maxCharacters = $isAdmin ? self::ADMIN_MAX_CHARACTERS : self::MEMBER_MAX_CHARACTERS;
+        if ($prompt === '' || mb_strlen($prompt) > $maxCharacters || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $prompt)) {
             $this->invalidPrompt($wantsJson);
         }
         if (count($uploads) > AssistantAttachmentService::MAX_FILES) {
@@ -291,14 +298,40 @@ final class AssistantController
             $this->fail($exception->getMessage(), $wantsJson, $conversationId);
         }
 
-        $budgetService = new AiBudgetService($pdo);
+        $budgetService = $isAdmin ? null : new AiBudgetService($pdo);
         // Claude runs the Assistant. OpenAI is only used if no Claude key is set up yet.
         $integrations = new IntegrationConfigService($pdo, new ApiSecretCipher());
         $claudeKey = $integrations->credentials('claude')['api_key'] ?? '';
         $openAiKey = $integrations->credentials('openai')['api_key'] ?? '';
+        $builderMode = !empty($user['is_admin']) && ($_POST['builder'] ?? '') === '1';
+        $draftKey = $builderMode ? ($conversationId !== null ? 'conv-' . $conversationId : 'new-' . bin2hex(random_bytes(6))) : null;
         $toolbox = new AssistantToolbox($pdo, (int) $user['id'], $conversationId);
         try {
-            if ($claudeKey !== '' || $openAiKey === '') {
+            if ($builderMode) {
+                if ($claudeKey === '') {
+                    throw new RuntimeException('The website builder needs the Claude key in Admin → Settings → Integrations.');
+                }
+                if (function_exists('set_time_limit')) {
+                    @set_time_limit(900);
+                }
+                $builder = new BuilderToolbox($pdo, new GitHubRepoClient(), (int) $user['id'], (string) $draftKey);
+                $reply = (new ClaudeChatService($integrations))->reply(
+                    $history,
+                    $prompt,
+                    $attached !== [] ? $attachmentService->forClaude($attached) : null,
+                    true,
+                    $builder,
+                    false,
+                    BuilderToolbox::instructions(),
+                    trim((string) \App\Support\Env::get('BUILDER_MODEL', '')) ?: 'claude-opus-5-5',
+                    16000,
+                    30,
+                    true
+                );
+                if ($builder->drafts() !== []) {
+                    $reply .= "\n<builder key=\"" . $draftKey . "\"/>";
+                }
+            } elseif ($claudeKey !== '' || $openAiKey === '') {
                 $service = new ClaudeChatService($integrations, budgetService: $budgetService, userId: $user['id']);
                 $reply = $service->reply(
                     $history,
@@ -376,6 +409,12 @@ final class AssistantController
             }
             $attachmentService->attachTo(array_map(static fn (array $row): int => (int) $row['id'], $attached), (int) $user['id'], $conversationId, $messageIds['user']);
             $attachmentService->attachTo($generated, (int) $user['id'], $conversationId, $messageIds['assistant']);
+            if ($draftKey !== null && str_starts_with($draftKey, 'new-')) {
+                $pdo->prepare('UPDATE ai_builder_drafts SET draft_key = :new_key WHERE draft_key = :old_key')
+                    ->execute(['new_key' => 'conv-' . $conversationId, 'old_key' => $draftKey]);
+                $pdo->prepare('UPDATE ai_messages SET content = REPLACE(content, :old_marker, :new_marker) WHERE id = :id')
+                    ->execute(['old_marker' => '<builder key="' . $draftKey . '"/>', 'new_marker' => '<builder key="conv-' . $conversationId . '"/>', 'id' => $messageIds['assistant']]);
+            }
             if ($toolbox->pendingActions() !== []) {
                 $pdo->prepare('UPDATE ai_pending_actions SET conversation_id = :conversation_id WHERE user_id = :user_id AND id IN (' . implode(',', $toolbox->pendingActions()) . ')')
                     ->execute(['conversation_id' => $conversationId, 'user_id' => $user['id']]);
@@ -437,6 +476,44 @@ final class AssistantController
         ob_start();
         require dirname(__DIR__, 3) . '/resources/views/assistant/action.php';
         $this->json(['ok' => $ok, 'error' => $error, 'html' => (string) ob_get_clean()]);
+    }
+
+    /** Website builder: save the drafted changes to a claude/ branch (Admin PIN) or throw them away. */
+    public function builder(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        $token = $_POST['_token'] ?? null;
+        if (empty($user['is_admin']) || !Csrf::isValid(is_string($token) ? $token : null)) {
+            http_response_code(403);
+            render('error', ['title' => 'Not available', 'message' => 'Only admins can use the website builder.'], 403);
+            return;
+        }
+        $pdo = app_db();
+        $key = (string) ($_POST['draft_key'] ?? '');
+        $conversationId = (int) substr($key, 5);
+        $back = '/assistant?conversation=' . $conversationId;
+        if (preg_match('/\Aconv-\d+\z/', $key) !== 1) {
+            redirect('/assistant');
+        }
+        $owner = $pdo->prepare('SELECT 1 FROM ai_conversations WHERE id = :id AND user_id = :user_id');
+        $owner->execute(['id' => $conversationId, 'user_id' => $user['id']]);
+        if ($owner->fetchColumn() === false) {
+            redirect('/assistant');
+        }
+        $builder = new BuilderToolbox($pdo, new GitHubRepoClient(), (int) $user['id'], $key);
+        try {
+            if (($_POST['decision'] ?? '') === 'save') {
+                (new \App\Services\AdminPinService($pdo))->require((string) ($_POST['pin'] ?? ''));
+                $branch = $builder->saveToGitHub((string) ($_POST['summary'] ?? ''));
+                set_flash_message('success', 'Saved to GitHub as ' . $branch . '. Press Receive Claude in Admin to put it on the site, then Fix if it added a database update.');
+            } else {
+                $builder->discard();
+                set_flash_message('success', 'The drafted changes were thrown away. Nothing was changed.');
+            }
+        } catch (\InvalidArgumentException|RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect($back);
     }
 
     /** Thumbs up or down on an answer. */
@@ -701,7 +778,7 @@ final class AssistantController
 
     private function invalidPrompt(bool $wantsJson = false): never
     {
-        $this->fail('Enter a message of up to 4,000 characters and try again.', $wantsJson, null);
+        $this->fail('Enter a message of up to ' . number_format(!empty(current_user()['is_admin']) ? self::ADMIN_MAX_CHARACTERS : self::MEMBER_MAX_CHARACTERS) . ' characters and try again.', $wantsJson, null);
     }
 
     private function requireWorkspaceUser(): array

@@ -18,7 +18,7 @@ use RuntimeException;
  * Actions that send, delete or change an existing appointment are never done straight away:
  * they become a pending action the member must Confirm on screen (see confirm()).
  */
-final class AssistantToolbox
+final class AssistantToolbox implements AssistantTools
 {
     private const CONFIRM = ['calendar_update_event', 'calendar_delete_event', 'messenger_send'];
     /** @var list<int> pending action ids created during this reply */

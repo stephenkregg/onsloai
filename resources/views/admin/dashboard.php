@@ -219,37 +219,61 @@
                 </ul>
             </section>
         <?php elseif ($section === 'terminal'): ?>
+            <?php $terminalOpen = \App\Http\Controllers\AdminController::terminalUnlocked(); ?>
             <section class="admin-panel console-panel">
                 <div class="console-head">
                     <div>
                         <p class="eyebrow">WEBSITE COMMANDS</p>
                         <h2>Terminal</h2>
-                        <p>Runs the website's own commands (the same as <code>php bin/console</code>). Commands marked [PIN] change data and need your Admin PIN. For anything else, use Terminal in cPanel.</p>
+                        <p>Runs the website's own commands (the same as <code>php bin/console</code>), never server commands. Commands marked [PIN] make big changes and ask for your PIN in a pop-up.</p>
                     </div>
-                    <form method="post" action="/admin/terminal/clear">
-                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                        <button class="button button-secondary" type="submit">Clear</button>
-                    </form>
+                    <?php if ($terminalOpen): ?>
+                        <div class="term-head-actions">
+                            <span class="term-unlocked">Unlocked until <?= e(gmdate('H:i', (int) $_SESSION['_terminal_unlocked_until'])) ?> UTC</span>
+                            <form method="post" action="/admin/terminal/clear">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <button class="button button-secondary" type="submit">Clear</button>
+                            </form>
+                            <form method="post" action="/admin/terminal/lock">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <button class="button button-secondary" type="submit">Lock</button>
+                            </form>
+                        </div>
+                    <?php endif; ?>
                 </div>
-                <div class="admin-term">
-                    <div class="term-line term-muted">ONSLO AI terminal. Type help and press Enter.</div>
-                    <?php foreach (array_reverse($terminalHistory) as $entry): ?>
-                        <div class="term-line"><span class="term-prompt">admin@onsloai:~$</span> <?= e($entry['command']) ?></div>
-                        <pre class="term-output<?= (int) $entry['code'] !== 0 ? ' term-error' : '' ?>"><?= e($entry['output']) ?></pre>
-                    <?php endforeach; ?>
-                    <form class="term-input-row" method="post" action="/admin/terminal/run" id="terminal-end">
-                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                        <span class="term-prompt">admin@onsloai:~$</span>
-                        <input class="term-input" type="text" name="command" autocomplete="off" spellcheck="false" autofocus aria-label="Command" placeholder="help">
-                        <input class="term-pin" type="password" name="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="PIN" aria-label="Admin PIN (only for [PIN] commands)">
-                        <button class="term-run" type="submit">Run</button>
-                    </form>
-                </div>
-                <div class="term-commands">
-                    <?php foreach ($terminalCommands as $commandName => [$needsPin, $description]): ?>
-                        <span><code><?= e($commandName) ?></code> <?= e($description) ?><?= $needsPin ? ' <strong>[PIN]</strong>' : '' ?></span>
-                    <?php endforeach; ?>
-                </div>
+                <?php if (!$terminalOpen): ?>
+                    <div class="term-locked">
+                        <?= icon_svg('lock', 'term-lock-icon') ?>
+                        <p>The Terminal is locked. Enter your Admin PIN to open it for 30 minutes.</p>
+                        <form method="post" action="/admin/terminal/unlock" data-pin data-confirm="Unlock the Terminal for 30 minutes?">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <button class="button" type="submit">Unlock Terminal</button>
+                        </form>
+                    </div>
+                <?php else: ?>
+                    <div class="admin-term">
+                        <div class="term-line term-muted">ONSLO terminal. Type help and press Enter. ↑ / ↓ for earlier commands, Tab to finish a name.</div>
+                        <?php foreach (array_reverse($terminalHistory) as $entry): ?>
+                            <div class="term-line"><span class="term-prompt">admin@onslo:~$</span> <?= e($entry['command']) ?></div>
+                            <pre class="term-output<?= (int) $entry['code'] !== 0 ? ' term-error' : '' ?>"><?= e($entry['output']) ?></pre>
+                        <?php endforeach; ?>
+                        <form class="term-input-row" method="post" action="/admin/terminal/run" id="terminal-end" data-terminal
+                              data-pin-commands="<?= e(implode(' ', array_keys(array_filter(\App\Services\AdminTerminalService::COMMANDS, static fn (array $c): bool => $c[0])))) ?>"
+                              data-all-commands="<?= e(implode(' ', array_keys($terminalCommands))) ?>"
+                              data-history="<?= e(json_encode(array_values(array_unique(array_map(static fn (array $h): string => (string) $h['command'], array_reverse($terminalHistory))))) ?: '[]') ?>">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <input type="hidden" name="pin" value="" data-terminal-pin>
+                            <span class="term-prompt">admin@onslo:~$</span>
+                            <input class="term-input" type="text" name="command" autocomplete="off" spellcheck="false" autofocus aria-label="Command" placeholder="help" data-terminal-input>
+                            <button class="term-run" type="submit">Run</button>
+                        </form>
+                    </div>
+                    <div class="term-commands">
+                        <?php foreach ($terminalCommands as $commandName => [$needsPin, $description]): ?>
+                            <button type="button" class="term-command" data-terminal-fill="<?= e($commandName) ?>"><code><?= e($commandName) ?></code> <?= e($description) ?><?= $needsPin ? ' <strong>[PIN]</strong>' : '' ?></button>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </section>
             <?php if (!$pinIsSet): ?>
                 <section class="admin-panel">

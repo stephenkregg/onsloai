@@ -320,3 +320,51 @@ document.addEventListener('change', function (event) {
         box.form.requestSubmit();
     }
 });
+
+// Terminal: ↑/↓ history, Tab completion, click a command to fill it in,
+// and a PIN pop-up (not a box next to the prompt) for commands that make big changes.
+document.querySelectorAll('[data-terminal]').forEach((form) => {
+    const input = form.querySelector('[data-terminal-input]');
+    const pinField = form.querySelector('[data-terminal-pin]');
+    const pinCommands = (form.dataset.pinCommands || '').split(' ').filter(Boolean);
+    const allCommands = (form.dataset.allCommands || '').split(' ').filter(Boolean);
+    let history = [];
+    try { history = JSON.parse(form.dataset.history || '[]'); } catch (error) { history = []; }
+    let position = -1;
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowUp' && history.length) {
+            event.preventDefault();
+            position = Math.min(position + 1, history.length - 1);
+            input.value = history[position];
+        } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            position = Math.max(position - 1, -1);
+            input.value = position >= 0 ? history[position] : '';
+        } else if (event.key === 'Tab' && input.value.trim() !== '' && !input.value.includes(' ')) {
+            const matches = allCommands.filter((name) => name.startsWith(input.value.trim()));
+            if (matches.length) {
+                event.preventDefault();
+                let common = matches[0];
+                matches.forEach((name) => { while (!name.startsWith(common)) { common = common.slice(0, -1); } });
+                input.value = matches.length === 1 ? matches[0] + ' ' : common;
+            }
+        }
+    });
+    document.querySelectorAll('[data-terminal-fill]').forEach((button) => button.addEventListener('click', () => {
+        input.value = button.dataset.terminalFill + ' ';
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+    }));
+    form.addEventListener('submit', async (event) => {
+        const words = input.value.trim().replace(/^php\s+bin\/console\s+/, '').split(/\s+/);
+        const needsPin = pinCommands.includes(words[0]) && !(words[0] === 'storage:copy-to-r2' && words.includes('--dry-run'));
+        if (!needsPin || pinField.value !== '') { return; }
+        event.preventDefault();
+        const pin = await askForPin('Run "' + input.value.trim() + '"? This makes a big change.');
+        if (pin === null) { return; }
+        pinField.value = pin;
+        form.submit();
+    });
+    const end = document.getElementById('terminal-end');
+    if (end) { end.scrollIntoView({ block: 'end' }); }
+});

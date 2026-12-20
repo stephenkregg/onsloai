@@ -657,7 +657,15 @@ final class AdminController
         if ($admin === null || !$this->validateCsrf()) {
             return;
         }
+        if (!self::terminalUnlocked()) {
+            set_flash_message('error', 'Unlock the Terminal with your Admin PIN first.');
+            redirect('/admin?section=terminal');
+        }
         $line = (string) ($_POST['command'] ?? '');
+        if (trim($line) === 'clear') {
+            $_SESSION['_admin_terminal'] = [];
+            redirect('/admin?section=terminal#terminal-end');
+        }
         $terminal = new \App\Services\AdminTerminalService(app_db(), dirname(__DIR__, 3));
         $entry = ['command' => trim($line), 'time' => gmdate('H:i:s'), 'code' => 1, 'output' => ''];
         try {
@@ -676,6 +684,37 @@ final class AdminController
         $history[] = $entry;
         $_SESSION['_admin_terminal'] = array_slice($history, -30);
         redirect('/admin?section=terminal#terminal-end');
+    }
+
+    /** The Terminal opens with the Admin PIN and stays open for 30 minutes of this session. */
+    public static function terminalUnlocked(): bool
+    {
+        return (int) ($_SESSION['_terminal_unlocked_until'] ?? 0) > time();
+    }
+
+    public function unlockTerminal(): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            $_SESSION['_terminal_unlocked_until'] = time() + 1800;
+            $this->auditSafely((int) $admin['id'], 'terminal.unlock', 'Terminal unlocked for 30 minutes');
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/admin?section=terminal#terminal-end');
+    }
+
+    public function lockTerminal(): void
+    {
+        if ($this->requireAdmin() === null || !$this->validateCsrf()) {
+            return;
+        }
+        unset($_SESSION['_terminal_unlocked_until']);
+        redirect('/admin?section=terminal');
     }
 
     public function clearTerminal(): void

@@ -247,3 +247,22 @@ $contactBox->run('messenger_send', ['to' => 'Sam Accountant', 'subject' => 'Rece
 $samAction = json_decode((string) $pdo->query('SELECT payload FROM ai_pending_actions ORDER BY id DESC LIMIT 1')->fetchColumn(), true);
 assertTrue((int) $samAction['to_user_id'] === (int) $teamMate['id'], 'Messages can be addressed to a saved contact who is on the team.');
 putenv('APP_KEY');
+
+// Limits: members keep 4,000 characters and their token allowance; admins have neither limit.
+assertTrue(App\Http\Controllers\AssistantController::MEMBER_MAX_CHARACTERS === 4000 && App\Http\Controllers\AssistantController::ADMIN_MAX_CHARACTERS >= 100000, 'Members keep the 4,000-character limit; admins can send long messages.');
+putenv('APP_KEY=base64:' . base64_encode(random_bytes(32)));
+$limitIntegrations = new App\Services\IntegrationConfigService($pdo, new App\Services\ApiSecretCipher());
+$limitIntegrations->save('openai', ['api_key' => 'sk-limit-test']);
+$broke = (int) $pdo->query('SELECT user_id FROM ai_budgets ORDER BY user_id LIMIT 1')->fetchColumn();
+$pdo->prepare('UPDATE ai_budgets SET spent_tokens = budget_tokens, purchased_tokens = 0 WHERE user_id = :id')->execute(['id' => $broke]);
+$imageFake = static fn (string $k, array $p): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==']]])];
+$memberBlocked = false;
+try {
+    (new App\Services\AssistantImageService($limitIntegrations, new App\Services\AiBudgetService($pdo), $attachments, $imageFake))->create($broke, 'A dot');
+} catch (RuntimeException) {
+    $memberBlocked = true;
+}
+assertTrue($memberBlocked, 'A member with no tokens left cannot make pictures.');
+$adminPicture = (new App\Services\AssistantImageService($limitIntegrations, null, $attachments, $imageFake))->create($broke, 'A dot');
+assertTrue($adminPicture['kind'] === 'generated', 'Admins (no token budget) are never stopped by token limits.');
+putenv('APP_KEY');
