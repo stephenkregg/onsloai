@@ -49,8 +49,12 @@ final class StorageDriveService
             $statement->execute(['owner_permission' => 'owner', 'user_id' => $userId]);
         }
         $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $viewer = $this->isViewer($userId);
         foreach ($rows as &$row) {
             $row['is_shared'] = (int) $row['owner_user_id'] !== $userId;
+            if ($viewer && $row['is_shared'] && $row['access_permission'] === 'write') {
+                $row['access_permission'] = 'read';
+            }
         }
         unset($row);
 
@@ -86,7 +90,8 @@ final class StorageDriveService
             if (!is_string($permission)) {
                 throw new \InvalidArgumentException('That drive is not available to your account.');
             }
-            $drive['access_permission'] = $permission;
+            // Team Viewers can open shared drives but never change them.
+            $drive['access_permission'] = $permission === 'write' && $this->isViewer($userId) ? 'read' : $permission;
         }
         $drive['is_shared'] = $ownerId !== $userId;
 
@@ -314,6 +319,13 @@ final class StorageDriveService
         if ($statement->fetchColumn() === false) {
             throw new \InvalidArgumentException('Only the drive owner can manage its access.');
         }
+    }
+
+    private function isViewer(int $userId): bool
+    {
+        $membership = $this->teams->membership($userId);
+
+        return $membership !== null && $membership['role_key'] === 'member' && $membership['member_role'] === 'viewer';
     }
 
     private function isTeamMember(int $userId): bool

@@ -145,6 +145,7 @@ assertTrue(
         '034_appzone_packages.php',
         '035_plan_builder.php',
         '036_account_security.php',
+        '037_permissions_and_team_roles.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -2402,6 +2403,167 @@ assertTrue(
 );
 $_SESSION = [];
 putenv('APP_URL=' . (is_string($appUrlBeforeSecurity) ? $appUrlBeforeSecurity : ''));
+
+// ---------- Central permissions (Gate + Policies) and team management ----------
+$permTeams = new TeamService($pdo);
+$permDrives = new App\Services\StorageDriveService($pdo, $storage);
+$makeHost = static function (string $email, string $first) use ($teamTestUser, $pdo, $permTeams): array {
+    $host = $teamTestUser($email, $first, 'Host');
+    $pdo->prepare("UPDATE memberships SET plan_key = 'pro', status = 'active' WHERE user_id = :id")->execute(['id' => $host['id']]);
+    $permTeams->createTeam($host['id']);
+
+    return $host;
+};
+$joinTeam = static function (array $host, string $email, string $first) use ($teamTestUser, $pdo, $permTeams): array {
+    $member = $teamTestUser($email, $first, 'Member');
+    $permTeams->invite($host['id'], $email);
+    $invitationId = (int) $pdo->query("SELECT id FROM team_invitations WHERE email = '" . $email . "'")->fetchColumn();
+    $permTeams->acceptInvitation($member['id'], $invitationId);
+
+    return $member;
+};
+$pdo->exec("UPDATE membership_plans SET team_seats = 5 WHERE plan_key = 'pro'");
+$hostA = $makeHost('perm.host.a@example.com', 'Alice');
+$managerA = $joinTeam($hostA, 'perm.manager@example.com', 'Manny');
+$memberA = $joinTeam($hostA, 'perm.member@example.com', 'Mo');
+$viewerA = $joinTeam($hostA, 'perm.viewer@example.com', 'Vi');
+$hostB = $makeHost('perm.host.b@example.com', 'Bob');
+$outsiderB = $joinTeam($hostB, 'perm.outsider@example.com', 'Oz');
+$teamA = $permTeams->membership($hostA['id'])['team_id'];
+$asUser = static fn (array $account, bool $admin = false): array => ['id' => $account['id'], 'is_admin' => $admin, 'email' => $account['email']];
+$memberRow = static fn (array $account) => $permTeams->member($teamA, $account['id']);
+
+assertTrue(
+    $permTeams->membership($memberA['id'])['member_role'] === 'member' && $permTeams->membership($memberA['id'])['status'] === 'active',
+    'Existing and new team members must start as active Members.'
+);
+assertTrue(App\Auth\Gate::denies($asUser($hostA), 'not.a.real.ability') && App\Auth\Gate::denies(null, 'team.manage', $teamA),
+    'Unknown abilities and signed-out visitors must always be denied.');
+
+// Only the Host can make Managers; Managers manage Members and Viewers, never the Host, other Managers or themselves.
+assertTrue(
+    App\Auth\Gate::allows($asUser($hostA), 'team.member.role', $memberRow($managerA), 'manager')
+        && !App\Auth\Gate::allows($asUser($memberA), 'team.member.role', $memberRow($viewerA), 'viewer'),
+    'Only Hosts may assign the Manager role, and Members may not change roles.'
+);
+$permTeams->setMemberRole($hostA['id'], $teamA, $managerA['id'], 'manager');
+$permTeams->setMemberRole($hostA['id'], $teamA, $viewerA['id'], 'viewer');
+assertTrue(
+    App\Auth\Gate::allows($asUser($managerA), 'team.manage', $teamA)
+        && App\Auth\Gate::allows($asUser($managerA), 'team.member.manage', $memberRow($memberA))
+        && !App\Auth\Gate::allows($asUser($managerA), 'team.member.role', $memberRow($memberA), 'manager')
+        && !App\Auth\Gate::allows($asUser($managerA), 'team.member.manage', $memberRow($managerA))
+        && !App\Auth\Gate::allows($asUser($managerA), 'team.member.manage', $permTeams->member($teamA, $hostA['id'])),
+    'Managers must manage Members and Viewers only, never the Host, themselves or the Manager role.'
+);
+assertTrue(
+    !App\Auth\Gate::allows($asUser($memberA), 'team.manage', $teamA) && !App\Auth\Gate::allows($asUser($viewerA), 'team.activity.view', $teamA),
+    'Members and Viewers must not manage the team or see its activity.'
+);
+assertTrue(
+    $permTeams->member($permTeams->membership($hostB['id'])['team_id'], $memberA['id']) === null
+        && !App\Auth\Gate::allows($asUser($hostB), 'team.member.manage', $memberRow($memberA))
+        && !App\Auth\Gate::allows($asUser($hostB), 'team.manage', $teamA),
+    'A Host must never be able to manage another Host\'s team or members (cross-account).'
+);
+
+// Storage: write access, Viewers read-only, other teams locked out.
+$driveA = (int) $pdo->query('SELECT id FROM storage_drives WHERE owner_user_id = ' . (int) $hostA['id'] . ' AND drive_number = 1')->fetchColumn();
+$permDrives->setDriveAccess($hostA['id'], $driveA, $memberA['id'], 'write');
+$permDrives->setDriveAccess($hostA['id'], $driveA, $viewerA['id'], 'write');
+$memberDrive = $permDrives->driveForUser($memberA['id'], $driveA);
+$viewerDrive = $permDrives->driveForUser($viewerA['id'], $driveA);
+assertTrue(
+    App\Auth\Gate::allows($asUser($memberA), 'storage.write', $memberDrive)
+        && $viewerDrive['access_permission'] === 'read'
+        && App\Auth\Gate::allows($asUser($viewerA), 'storage.view', $viewerDrive)
+        && !App\Auth\Gate::allows($asUser($viewerA), 'storage.write', $viewerDrive)
+        && !$permDrives->canWriteDrive($viewerDrive),
+    'Viewers must only read shared drives even when given write access; Members with write access may write.'
+);
+assertTrue(
+    App\Auth\Gate::allows($asUser($hostA), 'storage.manage', $permDrives->driveForUser($hostA['id'], $driveA))
+        && !App\Auth\Gate::allows($asUser($memberA), 'storage.manage', $memberDrive),
+    'Only the owning Host may manage a drive\'s access.'
+);
+$crossDriveBlocked = false;
+try {
+    $permDrives->driveForUser($outsiderB['id'], $driveA);
+} catch (InvalidArgumentException) {
+    $crossDriveBlocked = true;
+}
+$hostBDriveBlocked = false;
+try {
+    $permDrives->driveForUser($hostB['id'], $driveA);
+} catch (InvalidArgumentException) {
+    $hostBDriveBlocked = true;
+}
+assertTrue($crossDriveBlocked && $hostBDriveBlocked, 'Members and Hosts of other teams must never open another Host\'s private drive.');
+
+// Suspension: keeps the seat, removes all access, and resuming restores it.
+$permTeams->setSuspended($managerA['id'], $teamA, $memberA['id'], true);
+$suspendedDriveBlocked = false;
+try {
+    $permDrives->driveForUser($memberA['id'], $driveA);
+} catch (InvalidArgumentException) {
+    $suspendedDriveBlocked = true;
+}
+assertTrue(
+    $suspendedDriveBlocked && $permDrives->drivesForUser($memberA['id']) === []
+        && $permTeams->activeTeamHostIdForUser($memberA['id']) === null
+        && !$permTeams->sameTeam($memberA['id'], $hostA['id']) && !$permTeams->sameTeam($hostA['id'], $memberA['id'])
+        && $permTeams->membership($memberA['id']) !== null,
+    'Suspended members must keep their seat but lose drives, messaging and every other team resource.'
+);
+$permTeams->setSuspended($hostA['id'], $teamA, $memberA['id'], false);
+assertTrue(
+    $permDrives->driveForUser($memberA['id'], $driveA)['access_permission'] === 'write' && $permTeams->sameTeam($memberA['id'], $hostA['id']),
+    'Resuming a member must restore their access.'
+);
+
+// Removal clears every permission on the team's resources.
+$permTeams->removeMember($hostA['id'], $teamA, $memberA['id']);
+assertTrue(
+    $permTeams->membership($memberA['id']) === null
+        && (int) $pdo->query('SELECT COUNT(*) FROM storage_drive_access WHERE user_id = ' . (int) $memberA['id'])->fetchColumn() === 0,
+    'Removing a member must take them off the team and delete their drive access.'
+);
+$removeHostBlocked = false;
+try {
+    $permTeams->removeMember($managerA['id'], $teamA, $hostA['id']);
+} catch (InvalidArgumentException) {
+    $removeHostBlocked = true;
+}
+assertTrue($removeHostBlocked && $permTeams->membership($hostA['id']) !== null, 'The Host can never be removed from their own team.');
+$activityActions = array_column($permTeams->activity($teamA), 'action');
+assertTrue(
+    in_array('member.removed', $activityActions, true) && in_array('member.suspended', $activityActions, true)
+        && in_array('member.role', $activityActions, true) && $permTeams->activity($permTeams->membership($hostB['id'])['team_id']) === [],
+    'Team activity must record role changes, suspensions and removals, per team.'
+);
+
+// Administrators and Authorized Developers.
+$roles = new App\Services\RoleService($pdo);
+assertTrue(App\Auth\Gate::allows($asUser($hostA, true), 'admin.access') && !App\Auth\Gate::allows($asUser($hostA), 'admin.access'),
+    'Only administrators may open admin tools.');
+assertTrue(!App\Auth\Gate::allows($asUser($hostA, true), 'storage.view', ['access_permission' => null]),
+    'Administrators must not get members\' private storage through the Gate.');
+assertTrue(!App\Auth\Gate::allows($asUser($hostB), 'developer.access'), 'Members without ONSLO Developer or the developer role are not developers.');
+$roles->grant($hostB['id'], App\Services\RoleService::DEVELOPER, null);
+assertTrue(App\Auth\Gate::allows($asUser($hostB), 'developer.access'), 'Authorized Developers must get developer tools.');
+$roles->revoke($hostB['id'], App\Services\RoleService::DEVELOPER);
+$developerAppId = (int) $pdo->query("SELECT id FROM appzone_items WHERE launch_url = '/developer'")->fetchColumn();
+$pdo->prepare('INSERT INTO appzone_installs (app_id, user_id, installed_at) VALUES (:app, :user, :now)')
+    ->execute(['app' => $developerAppId, 'user' => $hostB['id'], 'now' => gmdate('Y-m-d H:i:s')]);
+assertTrue(App\Auth\Gate::allows($asUser($hostB), 'developer.access'), 'Without approval required, installing ONSLO Developer is enough (as before).');
+$roles->setDeveloperApprovalRequired(true);
+assertTrue(!App\Auth\Gate::allows($asUser($hostB), 'developer.access'), 'With approval required, only Authorized Developers get developer tools.');
+$roles->setDeveloperApprovalRequired(false);
+assertTrue(
+    App\Auth\Gate::allows($asUser($hostA), 'plan.feature', 'paid_app_downloads') === (new MembershipPlanService($pdo))->allows($hostA['id'], 'paid_app_downloads'),
+    'Plan features must be checked through the Gate.'
+);
+$pdo->exec("UPDATE membership_plans SET team_seats = 3 WHERE plan_key = 'pro'");
 
 $adminStorage = $pdo->prepare('SELECT storage_key FROM storage_accounts WHERE user_id = :user_id');
 $adminStorage->execute(['user_id' => $adminAuth['id']]);

@@ -447,3 +447,11 @@ document.addEventListener('click', function (event) {
     }
     button.title = 'Switch to ' + (next === 'dark' ? 'light' : 'dark') + ' mode';
 });
+
+// Forms marked data-confirm-submit ask before they send (e.g. removing a team member).
+document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (form instanceof HTMLFormElement && form.hasAttribute('data-confirm-submit') && !window.confirm(form.getAttribute('data-confirm-submit'))) {
+        event.preventDefault();
+    }
+});

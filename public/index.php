@@ -175,6 +175,9 @@ $router->post('/team/invitations/phone/cancel', [$team, 'cancelPhoneInvitation']
 $router->post('/team/accept', [$team, 'accept']);
 $router->post('/team/invitations/decline', [$team, 'declineInvitation']);
 $router->post('/team/invitations/cancel', [$team, 'cancelInvitation']);
+$router->post('/team/members/role', [$team, 'updateMemberRole']);
+$router->post('/team/members/status', [$team, 'setMemberStatus']);
+$router->post('/team/members/remove', [$team, 'removeMember']);
 $pages = new App\Http\Controllers\PagesController();
 $apps = new App\Http\Controllers\AppsController();
 $router->get('/pages/view', [$pages, 'show']);

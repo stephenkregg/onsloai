@@ -204,8 +204,10 @@ final class DeveloperController
         if ($user === null) {
             redirect('/login');
         }
-        if (!NavigationService::developerIsInstalled(app_db(), (int) $user['id'])) {
-            set_flash_message('error', 'Install ONSLO Developer from AppZone to open it.');
+        if (\App\Auth\Gate::denies($user, 'developer.access')) {
+            set_flash_message('error', (new \App\Services\RoleService(app_db()))->developerApprovalRequired()
+                ? 'Developer tools are for Authorized Developers. Ask ONSLO support to approve your account.'
+                : 'Install ONSLO Developer from AppZone to open it.');
             redirect('/appzone');
         }
 

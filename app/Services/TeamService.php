@@ -55,7 +55,7 @@ final class TeamService
              FROM team_members tm JOIN teams t ON t.id = tm.team_id
              JOIN memberships m ON m.user_id = t.host_user_id
              JOIN membership_plans p ON p.plan_key = m.plan_key
-             WHERE tm.user_id = :user_id AND m.status = :status
+             WHERE tm.user_id = :user_id AND m.status = :status' . self::activeMemberSql($this->pdo, 'tm') . '
                AND (m.plan_key = \'admin\' OR (m.plan_key <> :free_plan AND p.price_cents > 0)) LIMIT 1'
         );
         $statement->execute(['user_id' => $userId, 'status' => 'active', 'free_plan' => 'free']);
@@ -76,7 +76,7 @@ final class TeamService
     {
         $seatLimit = $this->seatLimit($userId);
         $teamStatement = $this->pdo->prepare(
-            'SELECT t.id, t.host_user_id, tm.role_key, h.first_name AS host_first_name,
+            'SELECT t.id, t.host_user_id, tm.role_key' . (self::hasRoleColumns($this->pdo) ? ', tm.member_role, tm.status AS member_status' : ", 'member' AS member_role, 'active' AS member_status") . ', h.first_name AS host_first_name,
                     h.last_name AS host_last_name, h.email AS host_email, h.id AS host_id,
                     hm.plan_key AS host_plan_key, hm.status AS host_status, hp.price_cents AS host_price_cents
              FROM team_members tm
@@ -95,7 +95,7 @@ final class TeamService
         if ($team !== false) {
             $seatLimit = $this->seatLimit((int) $team['host_user_id']);
             $memberStatement = $this->pdo->prepare(
-                'SELECT u.id, u.first_name, u.last_name, u.email, tm.role_key, tm.joined_at
+                'SELECT u.id, u.first_name, u.last_name, u.email, tm.role_key, tm.joined_at' . (self::hasRoleColumns($this->pdo) ? ', tm.member_role, tm.status' : ", 'member' AS member_role, 'active' AS status") . '
                  FROM team_members tm JOIN users u ON u.id = tm.user_id
                  WHERE tm.team_id = :team_id
                  ORDER BY CASE WHEN tm.role_key = \'host\' THEN 0 ELSE 1 END, u.first_name, u.last_name'
@@ -103,7 +103,7 @@ final class TeamService
             $memberStatement->execute(['team_id' => $team['id']]);
             $members = $memberStatement->fetchAll(PDO::FETCH_ASSOC);
             $memberCount = max(0, count($members) - 1);
-            if ($team['role_key'] === 'host') {
+            if ($team['role_key'] === 'host' || ($team['member_role'] === 'manager' && $team['member_status'] === 'active')) {
                 $inviteStatement = $this->pdo->prepare(
                     'SELECT id, email, created_at FROM team_invitations
                      WHERE team_id = :team_id ORDER BY created_at, id'
@@ -531,7 +531,7 @@ final class TeamService
              JOIN teams t ON t.id = first_member.team_id
              JOIN memberships m ON m.user_id = t.host_user_id
              JOIN membership_plans p ON p.plan_key = m.plan_key
-             WHERE first_member.user_id = :first_user_id AND second_member.user_id = :second_user_id
+             WHERE first_member.user_id = :first_user_id AND second_member.user_id = :second_user_id' . self::activeMemberSql($this->pdo, 'first_member') . self::activeMemberSql($this->pdo, 'second_member') . '
                AND m.status = :status AND (m.plan_key = \'admin\' OR (m.plan_key <> :free_plan AND p.price_cents > 0))
              LIMIT 1'
         );
@@ -591,6 +591,177 @@ final class TeamService
             'memberCount' => $memberCount,
             'seatLimit' => $this->seatLimit($hostUserId === false ? $userId : (int) $hostUserId),
             'showTeam' => $hostUserId !== false || $this->isPaidHost($userId),
+        ];
+    }
+
+    /** The user's place on a team, or null. @return array{team_id: int, host_user_id: int, user_id: int, role_key: string, member_role: string, status: string}|null */
+    public function membership(int $userId): ?array
+    {
+        $roles = self::hasRoleColumns($this->pdo) ? 'tm.member_role, tm.status' : "'member' AS member_role, 'active' AS status";
+        $statement = $this->pdo->prepare(
+            "SELECT tm.team_id, t.host_user_id, tm.user_id, tm.role_key, {$roles}
+             FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE tm.user_id = :user_id LIMIT 1"
+        );
+        $statement->execute(['user_id' => $userId]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+
+        return $row === false ? null : self::castMember($row);
+    }
+
+    /** A member of a specific team (null when they are not on that team). @return array<string, mixed>|null */
+    public function member(int $teamId, int $userId): ?array
+    {
+        $membership = $this->membership($userId);
+
+        return $membership !== null && $membership['team_id'] === $teamId ? $membership : null;
+    }
+
+    public function setMemberRole(int $actorId, int $teamId, int $memberId, string $role): void
+    {
+        $this->requireRoleColumns();
+        $this->pdo->prepare('UPDATE team_members SET member_role = :role WHERE team_id = :team_id AND user_id = :user_id AND role_key = :member')
+            ->execute(['role' => $role, 'team_id' => $teamId, 'user_id' => $memberId, 'member' => 'member']);
+        $this->logActivity($teamId, $actorId, 'member.role', $memberId, $role);
+    }
+
+    /** Suspended members keep their seat but lose access to every team resource until resumed. */
+    public function setSuspended(int $actorId, int $teamId, int $memberId, bool $suspended): void
+    {
+        $this->requireRoleColumns();
+        $this->pdo->prepare(
+            'UPDATE team_members SET status = :status, suspended_at = :at WHERE team_id = :team_id AND user_id = :user_id AND role_key = :member'
+        )->execute([
+            'status' => $suspended ? 'suspended' : 'active',
+            'at' => $suspended ? gmdate('Y-m-d H:i:s') : null,
+            'team_id' => $teamId,
+            'user_id' => $memberId,
+            'member' => 'member',
+        ]);
+        $this->logActivity($teamId, $actorId, $suspended ? 'member.suspended' : 'member.resumed', $memberId);
+    }
+
+    /** Removes a member and every permission they had on the team's drives, folders and calendars. */
+    public function removeMember(int $actorId, int $teamId, int $memberId): void
+    {
+        $hostStatement = $this->pdo->prepare('SELECT host_user_id FROM teams WHERE id = :team_id');
+        $hostStatement->execute(['team_id' => $teamId]);
+        $hostId = (int) $hostStatement->fetchColumn();
+        $this->pdo->beginTransaction();
+        try {
+            $this->pdo->prepare(
+                'DELETE FROM storage_drive_access WHERE user_id = :user_id AND drive_id IN (SELECT id FROM storage_drives WHERE owner_user_id = :host_id)'
+            )->execute(['user_id' => $memberId, 'host_id' => $hostId]);
+            $this->pdo->prepare(
+                'DELETE FROM storage_folder_permissions WHERE user_id = :user_id AND drive_id IN (SELECT id FROM storage_drives WHERE owner_user_id = :host_id)'
+            )->execute(['user_id' => $memberId, 'host_id' => $hostId]);
+            $this->pdo->prepare(
+                'DELETE FROM calendar_access WHERE user_id = :user_id AND calendar_id IN (
+                     SELECT id FROM user_calendars WHERE team_id = :team_id
+                     OR owner_user_id IN (SELECT user_id FROM team_members WHERE team_id = :team_id_owner))'
+            )->execute(['user_id' => $memberId, 'team_id' => $teamId, 'team_id_owner' => $teamId]);
+            $this->pdo->prepare(
+                'DELETE FROM calendar_access WHERE calendar_id IN (SELECT id FROM user_calendars WHERE owner_user_id = :member_id)
+                 AND user_id IN (SELECT user_id FROM team_members WHERE team_id = :team_id)'
+            )->execute(['member_id' => $memberId, 'team_id' => $teamId]);
+            $delete = $this->pdo->prepare('DELETE FROM team_members WHERE team_id = :team_id AND user_id = :user_id AND role_key = :member');
+            $delete->execute(['team_id' => $teamId, 'user_id' => $memberId, 'member' => 'member']);
+            if ($delete->rowCount() !== 1) {
+                throw new \InvalidArgumentException('That person is not a member of this team.');
+            }
+            $this->logActivity($teamId, $actorId, 'member.removed', $memberId);
+            $this->pdo->commit();
+        } catch (\Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $exception;
+        }
+    }
+
+    public function logActivity(int $teamId, ?int $actorId, string $action, ?int $targetId = null, string $detail = ''): void
+    {
+        try {
+            $this->pdo->prepare(
+                'INSERT INTO team_activity (team_id, actor_user_id, action, target_user_id, detail, created_at)
+                 VALUES (:team_id, :actor, :action, :target, :detail, :now)'
+            )->execute([
+                'team_id' => $teamId, 'actor' => $actorId, 'action' => $action, 'target' => $targetId,
+                'detail' => mb_substr($detail, 0, 250), 'now' => gmdate('Y-m-d H:i:s'),
+            ]);
+        } catch (\PDOException) {
+        }
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function activity(int $teamId, int $limit = 30): array
+    {
+        try {
+            $statement = $this->pdo->prepare(
+                'SELECT a.action, a.detail, a.created_at, actor.first_name AS actor_first_name, actor.last_name AS actor_last_name,
+                        target.first_name AS target_first_name, target.last_name AS target_last_name, target.email AS target_email
+                 FROM team_activity a
+                 LEFT JOIN users actor ON actor.id = a.actor_user_id
+                 LEFT JOIN users target ON target.id = a.target_user_id
+                 WHERE a.team_id = :team_id ORDER BY a.id DESC LIMIT ' . max(1, min(200, $limit))
+            );
+            $statement->execute(['team_id' => $teamId]);
+
+            return $statement->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\PDOException) {
+            return [];
+        }
+    }
+
+    /** SQL that keeps suspended members out, or nothing before the team-roles migration runs. */
+    public static function activeMemberSql(PDO $pdo, string $alias): string
+    {
+        return self::hasRoleColumns($pdo) ? " AND {$alias}.status <> 'suspended'" : '';
+    }
+
+    public static function hasRoleColumns(PDO $pdo): bool
+    {
+        static $known = [];
+        $key = spl_object_id($pdo);
+        if (!isset($known[$key])) {
+            // Read the schema catalog instead of trying a query: a failed query would break an open
+            // transaction on PostgreSQL.
+            try {
+                $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $columns = array_column($pdo->query('PRAGMA table_info(team_members)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+                } else {
+                    $columns = $pdo->query(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = 'team_members'"
+                        . ($driver === 'mysql' ? ' AND table_schema = DATABASE()' : '')
+                    )->fetchAll(PDO::FETCH_COLUMN);
+                    $columns = array_map('strtolower', array_map('strval', $columns));
+                }
+                $known[$key] = in_array('member_role', $columns, true) && in_array('status', $columns, true);
+            } catch (\PDOException) {
+                $known[$key] = false;
+            }
+        }
+
+        return $known[$key];
+    }
+
+    private function requireRoleColumns(): void
+    {
+        if (!self::hasRoleColumns($this->pdo)) {
+            throw new \InvalidArgumentException('Ask the site admin to finish the database update (Admin → System Overview → Fix).');
+        }
+    }
+
+    /** @return array{team_id: int, host_user_id: int, user_id: int, role_key: string, member_role: string, status: string} */
+    private static function castMember(array $row): array
+    {
+        return [
+            'team_id' => (int) $row['team_id'],
+            'host_user_id' => (int) $row['host_user_id'],
+            'user_id' => (int) $row['user_id'],
+            'role_key' => (string) $row['role_key'],
+            'member_role' => (string) $row['member_role'],
+            'status' => (string) $row['status'],
         ];
     }
 
