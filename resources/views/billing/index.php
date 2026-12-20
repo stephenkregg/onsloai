@@ -4,7 +4,7 @@
         <h1>Billing &amp; membership</h1>
         <p class="page-subtitle">Review your plan, limits, and subscription status.</p>
     </div>
-    <span class="plan-pill"><span class="status-dot"></span><?= e(ucfirst($membership['plan_key'])) ?> plan</span>
+    <span class="plan-pill"><span class="status-dot"></span><?= e($currentPlan['display_name']) ?> plan</span>
 </section>
 
 <?php if ($flashMessage !== null): ?>
@@ -28,7 +28,7 @@
 <section class="admin-panel">
     <div>
         <p class="eyebrow">CURRENT MEMBERSHIP</p>
-        <h2><?= e(ucfirst($membership['plan_key'])) ?> plan</h2>
+        <h2><?= e($currentPlan['display_name']) ?> plan</h2>
         <p>Status: <?= e(ucfirst(str_replace('_', ' ', $membership['status']))) ?>
             <?php if ($membership['current_period_end'] !== null): ?>
                 · Current period ends <?= e(gmdate('M j, Y', strtotime($membership['current_period_end']))) ?>
@@ -47,20 +47,52 @@
 </section>
 
 <section class="admin-summary-grid billing-plans">
+    <?php $money = static fn (int $cents): string => '$' . number_format($cents / 100, 2); ?>
     <?php foreach ($plans as $plan): ?>
+        <?php $isCurrent = $membership['plan_key'] === $plan['plan_key']; $isPaidPlan = App\Services\MembershipPlanService::isPaid($plan); ?>
         <article class="admin-summary-card billing-plan-card">
-            <span class="detail-label"><?= e($plan['display_name']) ?> membership</span>
-            <strong><?= $plan['price_cents'] === 0 ? 'Free' : '$' . number_format($plan['price_cents'] / 100, 2) . ' / month' ?></strong>
-            <span><?= e(number_format($plan['storage_quota_bytes'] / 1073741824, 0)) ?> GB storage · <?= e(number_format($plan['ai_budget_tokens'])) ?> monthly AI tokens · <?= e((string) $plan['team_seats']) ?> included team seats</span>
-            <?php if ($plan['plan_key'] === 'pro' && $membership['plan_key'] !== 'pro' && $plan['enabled']): ?>
-                <form method="post" action="/billing/checkout">
-                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                    <button class="button" type="submit">Upgrade to Pro</button>
-                </form>
-            <?php elseif ($membership['plan_key'] === $plan['plan_key']): ?>
+            <span class="detail-label"><?= e($plan['display_name']) ?></span>
+            <strong><?= $isPaidPlan ? e($money($plan['price_cents'])) . ' / month' : 'Free' ?></strong>
+            <?php if ($isPaidPlan && $plan['yearly_price_cents'] !== null): ?>
+                <span>or <?= e($money($plan['yearly_price_cents'])) ?> / year</span>
+            <?php endif; ?>
+            <?php if ($plan['description'] !== ''): ?><p><?= e($plan['description']) ?></p><?php endif; ?>
+            <ul class="plan-features">
+                <li><?= e(number_format($plan['ai_budget_tokens'])) ?> Assistant tokens / month</li>
+                <li><?= e(number_format($plan['storage_quota_bytes'] / 1073741824, 0)) ?> GB storage</li>
+                <li><?= e((string) $plan['team_seats']) ?> team member seat<?= $plan['team_seats'] === 1 ? '' : 's' ?></li>
+                <li><?= $plan['free_app_downloads'] ? 'Free app downloads' : 'No free app downloads' ?></li>
+                <li><?= $plan['paid_app_downloads'] ? 'Paid app downloads' : 'No paid app downloads' ?></li>
+                <li><?= e(App\Services\MembershipPlanService::SUPPORT_LEVELS[$plan['support_level']] ?? 'Limited Customer Support') ?></li>
+                <li><?= $plan['team_messaging'] ? 'Messaging between Host &amp; Team Members' : 'No Host &amp; Team messaging' ?></li>
+            </ul>
+            <?php if ($isCurrent): ?>
                 <span class="provider-badge verified">Current plan</span>
-            <?php elseif (!$plan['enabled']): ?>
-                <span class="provider-badge">Unavailable</span>
+            <?php elseif ($hasActiveSubscription): ?>
+                <span class="field-hint">To switch, cancel your current plan under Manage subscription.</span>
+            <?php elseif ($isPaidPlan): ?>
+                <div class="settings-actions">
+                    <form method="post" action="/billing/checkout">
+                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                        <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                        <input type="hidden" name="period" value="month">
+                        <button class="button" type="submit">Upgrade monthly</button>
+                    </form>
+                    <?php if ($plan['yearly_price_cents'] !== null): ?>
+                        <form method="post" action="/billing/checkout">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                            <input type="hidden" name="period" value="year">
+                            <button class="button button-secondary" type="submit">Upgrade yearly</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php else: ?>
+                <form method="post" action="/billing/free-plan">
+                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                    <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                    <button class="button button-secondary" type="submit">Switch to <?= e($plan['display_name']) ?></button>
+                </form>
             <?php endif; ?>
         </article>
     <?php endforeach; ?>

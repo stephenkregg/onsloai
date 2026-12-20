@@ -42,6 +42,10 @@ final class SupportController
         if (!$this->validCsrf()) {
             return;
         }
+        if (!(new \App\Services\MembershipPlanService(app_db()))->allows((int) $user['id'], 'support')) {
+            set_flash_message('error', 'Your plan does not include customer support. Upgrade on the Billing page to contact support.');
+            redirect('/help/tickets');
+        }
         try {
             $id = $this->service()->create(
                 (int) $user['id'],

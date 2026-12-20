@@ -22,11 +22,17 @@ final class BillingController
         $pdo = app_db();
         $billing = $this->billingService($pdo);
         $membership = $billing->membership((int) $user['id']);
-        $plans = (new MembershipPlanService($pdo))->all();
+        $planService = new MembershipPlanService($pdo);
+        $plans = $planService->available();
+        try {
+            $currentPlan = $planService->get($membership['plan_key']);
+        } catch (RuntimeException) {
+            $currentPlan = $planService->get('free');
+        }
         $tokenStatus = (new AiBudgetService($pdo))->status((int) $user['id']);
         $storageQuota = $pdo->prepare('SELECT quota_bytes FROM storage_accounts WHERE user_id = :user_id');
         $storageQuota->execute(['user_id' => $user['id']]);
-        $canPurchaseStorage = $membership['plan_key'] === 'pro'
+        $canPurchaseStorage = $billing->hasPaidMembership($membership)
             && in_array($membership['status'], ['active', 'trialing'], true);
 
         render('billing/index', [
@@ -34,6 +40,9 @@ final class BillingController
             'user' => $user,
             'membership' => $membership,
             'plans' => $plans,
+            'currentPlan' => $currentPlan,
+            'hasActiveSubscription' => $membership['stripe_subscription_id'] !== null
+                && in_array($membership['status'], ['active', 'trialing', 'past_due'], true),
             'tokenStatus' => $tokenStatus,
             'tokenPackages' => AiTokenPackageService::all(),
             'storagePackages' => StoragePackageService::all(),
@@ -56,13 +65,46 @@ final class BillingController
             $url = $this->billingService(app_db())->createCheckoutSession(
                 (int) $user['id'],
                 (string) $user['email'],
-                (string) ($user['first_name'] . ' ' . $user['last_name'])
+                (string) ($user['first_name'] . ' ' . $user['last_name']),
+                is_string($_POST['plan_key'] ?? null) ? $_POST['plan_key'] : 'pro',
+                ($_POST['period'] ?? '') === 'year' ? 'year' : 'month'
             );
             redirect($url);
         } catch (RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
             redirect('/billing');
         }
+    }
+
+    /** Moves the account to another free plan. Paid plans go through Stripe Checkout instead. */
+    public function chooseFreePlan(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $pdo = app_db();
+        $planKey = is_string($_POST['plan_key'] ?? null) ? $_POST['plan_key'] : '';
+        try {
+            $plans = new MembershipPlanService($pdo);
+            $plan = $plans->get($planKey);
+            if (!$plan['enabled'] || MembershipPlanService::isPaid($plan) || $planKey === 'admin') {
+                throw new RuntimeException('That plan is not available.');
+            }
+            $membership = $this->billingService($pdo)->membership((int) $user['id']);
+            if ($membership['stripe_subscription_id'] !== null && in_array($membership['status'], ['active', 'trialing', 'past_due'], true)) {
+                throw new RuntimeException('Cancel your paid membership under Manage subscription first. You can switch when it ends.');
+            }
+            $pdo->prepare('UPDATE memberships SET plan_key = :plan_key, updated_at = :now WHERE user_id = :user_id')
+                ->execute(['plan_key' => $planKey, 'now' => gmdate('Y-m-d H:i:s'), 'user_id' => $user['id']]);
+            $plans->synchronizeStorageQuota((int) $user['id'], (int) $plan['storage_quota_bytes']);
+            $pdo->prepare('UPDATE ai_budgets SET budget_tokens = :tokens, updated_at = :now WHERE user_id = :user_id')
+                ->execute(['tokens' => $plan['ai_budget_tokens'], 'now' => gmdate('Y-m-d H:i:s'), 'user_id' => $user['id']]);
+            set_flash_message('success', 'You are now on the ' . $plan['display_name'] . ' plan.');
+        } catch (RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/billing');
     }
 
     public function portal(): void

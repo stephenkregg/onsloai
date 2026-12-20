@@ -19,44 +19,30 @@
 <?php if ($tab === 'plans'): ?>
     <section class="admin-panel">
         <div>
-            <p class="eyebrow">MEMBERSHIP CATALOG</p>
-            <h2>Plans, pricing &amp; limits</h2>
-            <p>Changes apply to new checkouts immediately and update storage and AI token allowances for current members of the edited plan. AI token conversion: $1 = 1,000 tokens.</p>
+            <p class="eyebrow">MEMBERSHIP PLANS</p>
+            <h2>Plans members can upgrade to</h2>
+            <p>Every plan you make here appears on members' Billing page when it's available, and paid plans are bought through Stripe, monthly or yearly. Saving a plan updates storage and Assistant tokens for everyone already on it. Prices change for new checkouts only; existing subscribers keep the price they signed up at.</p>
         </div>
     </section>
-    <section class="plan-list" aria-label="Membership plans">
-        <div class="plan-row plan-list-head" aria-hidden="true">
-            <span>Plan</span><span>Price / month (USD)</span><span>Storage (GB)</span><span>AI tokens / month</span><span>Team seats</span><span>New subscriptions</span><span></span>
-        </div>
-        <?php foreach ($membershipPlans as $plan): ?>
-            <form method="post" action="/admin/membership-plans" class="plan-row" data-pin>
-                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
-                <div class="plan-name">
-                    <h3><?= e($plan['display_name']) ?></h3>
-                    <span class="provider-badge <?= $plan['enabled'] ? 'verified' : '' ?>"><?= $plan['enabled'] ? 'Enabled' : 'Disabled' ?></span>
-                </div>
-                <label><span>Price / month (USD)</span>
-                    <input type="number" name="monthly_price" min="0" max="999999.99" step="0.01" value="<?= e(number_format($plan['price_cents'] / 100, 2, '.', '')) ?>" <?= $plan['plan_key'] === 'free' ? 'readonly' : 'required' ?>>
-                </label>
-                <label><span>Storage (GB)</span>
-                    <input type="number" name="storage_gb" min="1" max="100000" value="<?= e((string) (int) round($plan['storage_quota_bytes'] / 1073741824)) ?>" required>
-                </label>
-                <label><span>AI tokens / month</span>
-                    <input type="number" name="ai_tokens" min="0" max="100000000" step="1" value="<?= e((string) $plan['ai_budget_tokens']) ?>" required>
-                </label>
-                <label><span>Team seats</span>
-                    <input type="number" name="team_seats" min="0" max="10000" value="<?= e((string) $plan['team_seats']) ?>" required>
-                </label>
-                <?php if ($plan['plan_key'] !== 'free'): ?>
-                    <label class="confirm-label"><input type="checkbox" name="enabled" value="1" <?= $plan['enabled'] ? 'checked' : '' ?>> Available</label>
-                <?php else: ?>
-                    <span class="plan-always">Always available</span>
-                <?php endif; ?>
-                <button class="button" type="submit" aria-label="Save <?= e($plan['display_name']) ?> plan">Save</button>
-            </form>
-        <?php endforeach; ?>
+    <section class="admin-panel plan-panel">
+        <details class="plan-create" <?= $membershipPlans === [] ? 'open' : '' ?>>
+            <summary class="button">Create New Plan</summary>
+            <?php $planForm = null; require __DIR__ . '/plan-form.php'; ?>
+        </details>
     </section>
+    <?php foreach ($membershipPlans as $plan): ?>
+        <section class="admin-panel plan-panel">
+            <div class="plan-editor-head">
+                <h2><?= e($plan['display_name']) ?></h2>
+                <span class="provider-badge <?= $plan['enabled'] ? 'verified' : '' ?>"><?= $plan['enabled'] ? 'Available' : 'Hidden' ?></span>
+                <span class="field-hint"><?= App\Services\MembershipPlanService::isPaid($plan) ? '$' . e(number_format($plan['price_cents'] / 100, 2)) . ' / month' . ($plan['yearly_price_cents'] !== null ? ' · $' . e(number_format($plan['yearly_price_cents'] / 100, 2)) . ' / year' : '') : 'Free' ?></span>
+            </div>
+            <details>
+                <summary class="text-link">Edit plan</summary>
+                <?php $planForm = $plan; require __DIR__ . '/plan-form.php'; ?>
+            </details>
+        </section>
+    <?php endforeach; ?>
 <?php elseif ($tab === 'demo-users'): ?>
     <div class="demo-tools-grid">
         <section class="admin-panel demo-tool">
