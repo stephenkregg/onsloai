@@ -249,7 +249,7 @@ if ($navigation !== null) {
 
         <?php if ($modulePane !== null): ?>
             <aside class="module-pane module-pane-<?= e($moduleKey) ?>" id="app-module-pane" aria-label="<?= e($modulePane['label']) ?> navigation">
-                <button class="module-pane-toggle" type="button" data-module-pane-toggle aria-controls="app-module-pane" aria-expanded="true" aria-label="Minimize module window" title="Minimize window"><?= $icon('close') ?></button>
+                <button class="module-pane-toggle" type="button" data-module-pane-toggle aria-controls="app-module-pane" aria-expanded="true" aria-label="Collapse window to icons" title="Collapse to icons"><?= $icon('sidebar') ?></button>
                 <div class="module-pane-identity">
                     <?= icon_tile($modulePane['icon'], 'lg') ?>
                     <h2><?= e($modulePane['label']) ?></h2>
@@ -400,6 +400,12 @@ if ($navigation !== null) {
                         </section>
                     </dialog>
                 <?php elseif ($moduleKey === 'assistant' && isset($conversations, $projectFolders)): ?>
+                    <nav class="module-pane-mini" aria-label="Assistant">
+                        <a class="module-pane-link" href="/assistant" title="New chat"><?= icon_tile('plus', 'sm') ?><span class="module-pane-link-label">New chat</span></a>
+                        <button class="module-pane-link" type="button" data-module-pane-toggle data-focus-after="#assistant-search" title="Search chats"><?= icon_tile('search', 'sm') ?><span class="module-pane-link-label">Search</span></button>
+                        <button class="module-pane-link" type="button" data-module-pane-toggle title="Recent chats"><?= icon_tile('robot', 'sm') ?><span class="module-pane-link-label">Recent chats</span></button>
+                        <button class="module-pane-link" type="button" data-module-pane-toggle title="Projects"><?= icon_tile('folder', 'sm') ?><span class="module-pane-link-label">Projects</span></button>
+                    </nav>
                     <div class="module-pane-assistant">
                         <a class="assistant-new-chat" href="/assistant"><span aria-hidden="true">+</span> New chat</a>
                         <form class="assistant-history-search" method="get" action="/assistant" role="search">
