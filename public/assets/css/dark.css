@@ -1366,6 +1366,8 @@ html[data-theme="dark"] .contact-star:hover { background: #1b1e24; }
 html[data-theme="dark"] .contact-notes-text { color: #9aa4b2; }
 html[data-theme="dark"] .contact-edit > summary { color: #9fa2a8; }
 html[data-theme="dark"] .contact-delete { color: #ec8383 !important; }
+html[data-theme="dark"] .gd-refresh-button { background: #1a1a1a; color: #b4b7b6; text-decoration: none; box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15); }
+html[data-theme="dark"] .gd-refresh-button:hover { background: #1d2225; }
 
 html[data-theme="dark"] {
     color-scheme: dark;

@@ -3107,3 +3107,10 @@ button.my-apps-action { border: 0; background: transparent; cursor: pointer; pad
 .contact-edit > summary { display: inline-block; color: #55585e; font-size: 12px; cursor: pointer; list-style: none; }
 .contact-delete { margin-top: 8px; color: #b91c1c !important; }
 @media (max-width: 640px) { .contact-notes-text, .contact-edit { margin-left: 0; } .contacts-search input { min-width: 0; width: 100%; } .contacts-tools { width: 100%; } .contacts-search { flex: 1; } }
+
+/* Storage: Refresh button next to the search bar */
+.gd-refresh-button { display: grid; place-items: center; width: 40px; height: 40px; flex: 0 0 auto; border-radius: 8px; background: #fff; color: #444746; text-decoration: none; box-shadow: 0 1px 2px rgba(60, 64, 67, .3), 0 1px 3px 1px rgba(60, 64, 67, .15); }
+.gd-refresh-button:hover { background: #f1f3f4; }
+.gd-refresh-button .nav-icon { width: 20px; height: 20px; transition: transform .4s; }
+.gd-refresh-button.is-spinning .nav-icon { transform: rotate(360deg); }
+@media (max-width: 1000px) { .gd-refresh-button { order: 2; } }

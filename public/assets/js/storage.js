@@ -677,3 +677,11 @@ document.addEventListener('change', (event) => {
     viewer?.addEventListener('cancel', (event) => { event.preventDefault(); closeViewer(); });
     viewer?.addEventListener('click', (event) => { if (event.target === stage) { closeViewer(); } });
 })();
+
+// Refresh button: spin the arrow while the page reloads.
+document.addEventListener('click', function (event) {
+    var refresh = event.target.closest && event.target.closest('[data-gd-refresh]');
+    if (refresh) {
+        refresh.classList.add('is-spinning');
+    }
+});

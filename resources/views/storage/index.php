@@ -9,8 +9,11 @@ $currentAccess = $selectedFolder !== '' ? ($folderAccess[$selectedFolder] ?? [])
 $canUploadHere = $selectedFolder !== '' ? in_array('write', $currentAccess, true) && $selectedFolder !== $trashFolder : $canWriteDrive;
 $uploadFolder = $selectedFolder !== '' && $selectedFolder !== $trashFolder ? $selectedFolder : 'Documents';
 $folderOrder = array_flip($defaultFolders);
+// Built-in folders first, then the member's own folders, and the Trash Bin always last.
+$folderRank = static fn (string $name): int => $name === $trashFolder ? 2 : (isset($folderOrder[$name]) ? 0 : 1);
+$folderSort = static fn (string $a, string $b): int => [$folderRank($a), $folderOrder[$a] ?? 0, strtolower($a)] <=> [$folderRank($b), $folderOrder[$b] ?? 0, strtolower($b)];
 $sortedFolders = $folders;
-usort($sortedFolders, static fn (string $a, string $b): int => [isset($folderOrder[$a]) ? 0 : 1, $folderOrder[$a] ?? 0, strtolower($a)] <=> [isset($folderOrder[$b]) ? 0 : 1, $folderOrder[$b] ?? 0, strtolower($b)]);
+usort($sortedFolders, $folderSort);
 $fileKind = static function (string $name): string {
     $type = \App\Http\Controllers\StorageController::previewType($name);
     if ($type !== null) {
@@ -97,7 +100,7 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
                     <?php
                     $otherId = (int) $otherDrive['id'];
                     $otherFolders = $otherDriveFolders[$otherId] ?? [];
-                    usort($otherFolders, static fn (string $a, string $b): int => [isset($folderOrder[$a]) ? 0 : 1, $folderOrder[$a] ?? 0, strtolower($a)] <=> [isset($folderOrder[$b]) ? 0 : 1, $folderOrder[$b] ?? 0, strtolower($b)]);
+                    usort($otherFolders, $folderSort);
                     ?>
                     <div class="gd-tree-drive-row">
                         <button class="gd-tree-toggle" type="button" data-gd-tree-toggle data-drive-key="<?= $otherId ?>" aria-expanded="true" aria-controls="gd-tree-folders-<?= $otherId ?>" aria-label="Show or hide folders">▾</button>
@@ -155,6 +158,7 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
                     <label class="visually-hidden" for="storage-search">Search</label>
                     <input id="storage-search" type="search" name="q" value="<?= e($searchQuery) ?>" placeholder="<?= $selectedFolder !== '' ? 'Search in ' . e($selectedFolder) : 'Search folders' ?>" data-gd-search>
                 </form>
+                <a class="gd-refresh-button" href="/storage?drive_id=<?= $driveId ?><?= $selectedFolder !== '' ? '&amp;folder=' . rawurlencode($selectedFolder) : '' ?>#gd-big" title="Refresh" aria-label="Refresh" data-gd-refresh><?= $gdIcon('refresh') ?></a>
                 <?php if (in_array($trashFolder, $folders, true)): ?>
                     <a class="gd-trash-button<?= $selectedFolder === $trashFolder ? ' is-active' : '' ?>" href="/storage?folder=<?= rawurlencode($trashFolder) ?>&amp;drive_id=<?= $driveId ?>#gd-big"
                        title="Trash Bin (drag files here to delete)" aria-label="Open the Trash Bin"
