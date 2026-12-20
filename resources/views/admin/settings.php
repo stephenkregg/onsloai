@@ -310,6 +310,75 @@
             <p><a class="button" href="/admin?section=overview#website-status">Go offline / online, or Update</a></p>
         </div>
     </section>
+<?php elseif ($tab === 'updates'): ?>
+    <?php $info = $groupInfo; ?>
+    <section class="admin-panel settings-group">
+        <div>
+            <p class="eyebrow">UPDATES</p>
+            <h2>Update the website</h2>
+            <dl class="settings-list">
+                <dt>Last updated</dt><dd><?= $info['last_update'] !== null ? e($info['last_update']['deployed_at']) . ' UTC · <code>' . e($info['last_update']['commit']) . '</code> · ' . e($info['last_update']['message']) : 'Not recorded yet' ?></dd>
+            </dl>
+            <p><strong>Update</strong> publishes the newest version on GitHub. <strong>Receive Claude</strong> first merges the edits Claude made in chat (GitHub branches named <code>claude/…</code>), then publishes them.</p>
+            <?php if ($info['can_update']): ?>
+                <div class="settings-actions">
+                    <form class="site-action" method="post" action="/admin/update" data-pin data-confirm="Update the website with the newest version from GitHub?">
+                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                        <input type="hidden" name="return" value="updates">
+                        <button class="button" type="submit">Update</button>
+                    </form>
+                    <form class="site-action" method="post" action="/admin/receive-claude" data-pin data-confirm="Merge the edits Claude made in chat into the website and publish them?">
+                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                        <input type="hidden" name="return" value="updates">
+                        <button class="button" type="submit">Receive Claude</button>
+                    </form>
+                </div>
+            <?php else: ?>
+                <div class="settings-actions">
+                    <button class="button" type="button" disabled>Update</button>
+                    <button class="button" type="button" disabled>Receive Claude</button>
+                </div>
+                <p class="field-hint">Both need <code>GITHUB_DEPLOY_TOKEN</code> in the server <code>.env</code>: a GitHub token for the onsloai repository with "Actions: Read and write" and "Contents: Read and write".</p>
+            <?php endif; ?>
+        </div>
+    </section>
+    <section class="admin-panel settings-group">
+        <div>
+            <p class="eyebrow">UPLOAD A ZIP</p>
+            <h2>Upload the website as a .zip</h2>
+            <p>Uploading only stores the zip. Nothing changes until you select <strong>Extract</strong>, which writes its files over the live website. <code>.env</code>, <code>var/</code> (database and private storage) and <code>public/uploads/</code> are never touched. A single wrapping folder (like <code>onsloai-main/</code> from GitHub's Download ZIP) is removed automatically.</p>
+            <?php if (!$info['zip_available']): ?>
+                <p class="field-hint">This server is missing PHP's zip extension. Turn on <code>zip</code> in cPanel → Select PHP Version → Extensions.</p>
+            <?php elseif ($info['pending'] !== null): ?>
+                <?php $pending = $info['pending']; ?>
+                <dl class="settings-list">
+                    <dt>Ready to extract</dt><dd><?= e($pending['name']) ?> · <?= e(App\Services\UpdatePackageService::formatBytes($pending['size'])) ?> · <?= e((string) $pending['files']) ?> files</dd>
+                    <dt>Uploaded</dt><dd><?= e($pending['uploaded_at']) ?> UTC</dd>
+                    <?php if ($pending['prefix'] !== ''): ?><dt>Top folder removed</dt><dd><code><?= e($pending['prefix']) ?></code></dd><?php endif; ?>
+                </dl>
+                <div class="settings-actions">
+                    <form class="site-action" method="post" action="/admin/update-package/extract" data-pin data-confirm="Extract <?= e($pending['name']) ?> over the live website? Files with the same name are replaced.">
+                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                        <button class="button button-danger" type="submit">Extract</button>
+                    </form>
+                    <form class="site-action" method="post" action="/admin/update-package/discard">
+                        <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                        <button class="button button-secondary" type="submit">Remove zip</button>
+                    </form>
+                </div>
+            <?php else: ?>
+                <form method="post" action="/admin/update-package/upload" enctype="multipart/form-data">
+                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                    <input type="file" name="package" accept=".zip,application/zip" required>
+                    <button class="button" type="submit">Upload zip</button>
+                    <p class="field-hint">Up to <?= e(App\Services\UpdatePackageService::formatBytes((int) $info['upload_limit'])) ?> on this server.</p>
+                </form>
+            <?php endif; ?>
+            <?php if (!$pinIsSet): ?>
+                <p class="field-hint">Update, Receive Claude and Extract ask for your Admin PIN. Create it on the <a href="/admin?section=terminal">Terminal</a> page first.</p>
+            <?php endif; ?>
+        </div>
+    </section>
 <?php else: ?>
     <section class="admin-panel settings-group">
         <div>

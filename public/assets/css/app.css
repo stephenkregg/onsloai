@@ -1744,6 +1744,7 @@ img, svg { max-width: 100%; }
 .site-action { display: flex; align-items: center; gap: 8px; flex: none; }
 .site-action-note { flex-direction: column; align-items: flex-end; }
 .site-action-note small { color: var(--muted); font-size: 11px; }
+.settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .pin-input { width: 72px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; text-align: center; letter-spacing: .25em; }
 body.offline-page { min-height: 100vh; display: grid; place-items: center; margin: 0; background: #f6f7f9; }
 .offline-card { max-width: 440px; padding: 40px 32px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; text-align: center; }

@@ -32,6 +32,7 @@ final class AdminController
         'legal' => 'Terms & Privacy',
         'security' => 'Security',
         'website' => 'Website',
+        'updates' => 'Updates',
         'demo-users' => 'Demo Data',
     ];
 
@@ -530,7 +531,7 @@ final class AdminController
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/admin?section=overview');
+        redirect($this->updatesReturnPath());
     }
 
     public function receiveClaude(): void
@@ -557,7 +558,66 @@ final class AdminController
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/admin?section=overview');
+        redirect($this->updatesReturnPath());
+    }
+
+    /** Update / Receive Claude return to Settings → Updates when started from there. */
+    private function updatesReturnPath(): string
+    {
+        return ($_POST['return'] ?? '') === 'updates' ? '/admin/settings?tab=updates' : '/admin?section=overview';
+    }
+
+    public function uploadUpdatePackage(): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            $file = $_FILES['package'] ?? null;
+            if (!is_array($file)) {
+                throw new InvalidArgumentException(
+                    'No file arrived. The zip may be larger than the server allows ('
+                    . \App\Services\UpdatePackageService::formatBytes(\App\Services\UpdatePackageService::uploadLimit()) . ').'
+                );
+            }
+            $meta = (new \App\Services\UpdatePackageService(dirname(__DIR__, 3)))->upload($file);
+            $this->auditSafely((int) $admin['id'], 'site.zip_upload', 'Uploaded ' . $meta['name']);
+            set_flash_message('success', 'Uploaded ' . $meta['name'] . ' (' . $meta['files'] . ' files). Nothing has changed yet; select Extract to put it live.');
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/admin/settings?tab=updates');
+    }
+
+    public function extractUpdatePackage(): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            $result = (new \App\Services\UpdatePackageService(dirname(__DIR__, 3)))->extract();
+            $this->auditSafely((int) $admin['id'], 'site.zip_extract', 'Extracted ' . $result['name'] . ' (' . $result['written'] . ' files)');
+            set_flash_message('success', 'Extracted ' . $result['name'] . ': ' . $result['written'] . ' files updated'
+                . ($result['skipped'] !== [] ? ', ' . count($result['skipped']) . ' protected files left unchanged (.env, var/, uploads)' : '')
+                . '. The changes are live.');
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/admin/settings?tab=updates');
+    }
+
+    public function discardUpdatePackage(): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        (new \App\Services\UpdatePackageService(dirname(__DIR__, 3)))->discard();
+        set_flash_message('success', 'The uploaded zip was removed. Nothing on the website changed.');
+        redirect('/admin/settings?tab=updates');
     }
 
     public function runTerminal(): void
@@ -734,6 +794,17 @@ final class AdminController
                     'can_update' => $status->canUpdate(),
                     'app_url' => (string) \App\Support\Env::get('APP_URL', ''),
                     'debug' => \App\Support\Env::bool('APP_DEBUG'),
+                ];
+            })(),
+            'updates' => (function () use ($pdo): array {
+                $status = new \App\Services\SiteStatusService($pdo, dirname(__DIR__, 3));
+
+                return [
+                    'last_update' => $status->lastUpdate(),
+                    'can_update' => $status->canUpdate(),
+                    'zip_available' => \App\Services\UpdatePackageService::available(),
+                    'upload_limit' => \App\Services\UpdatePackageService::uploadLimit(),
+                    'pending' => (new \App\Services\UpdatePackageService(dirname(__DIR__, 3)))->pending(),
                 ];
             })(),
             default => [],
