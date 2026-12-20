@@ -25,16 +25,29 @@ final class StripeBillingService
         $this->stripe = new StripeApiClient($integrations, $requester);
     }
 
-    public function createCheckoutSession(int $userId, string $email, string $name): string
+    /** Starts Stripe Checkout for any paid plan made in Admin → Settings → Payment & Plans. $period is "month" or "year". */
+    public function createCheckoutSession(int $userId, string $email, string $name, string $planKey = 'pro', string $period = 'month'): string
     {
-        $plan = (new MembershipPlanService($this->pdo))->get('pro');
-        if (!$plan['enabled']) {
-            throw new RuntimeException('The Pro plan is not currently available.');
+        $plans = new MembershipPlanService($this->pdo);
+        try {
+            $plan = $plans->get($planKey);
+        } catch (RuntimeException) {
+            throw new RuntimeException('That plan is not available.');
+        }
+        if (!$plan['enabled'] || !MembershipPlanService::isPaid($plan)) {
+            throw new RuntimeException('That plan is not currently available.');
+        }
+        if (!in_array($period, ['month', 'year'], true)) {
+            throw new RuntimeException('Choose monthly or yearly billing.');
+        }
+        $amount = $period === 'year' ? $plan['yearly_price_cents'] : $plan['price_cents'];
+        if ($amount === null || $amount < 100) {
+            throw new RuntimeException('That plan is not offered yearly.');
         }
 
         $membership = $this->membership($userId);
-        if ($membership['plan_key'] === 'pro' && in_array($membership['status'], ['active', 'trialing', 'past_due'], true)) {
-            throw new RuntimeException('Your account already has an active Pro membership. Manage it from Billing.');
+        if ($membership['stripe_subscription_id'] !== null && in_array($membership['status'], ['active', 'trialing', 'past_due'], true)) {
+            throw new RuntimeException('You already have an active paid membership. To change plans, cancel it under Manage subscription, then choose the new plan when it ends.');
         }
 
         $customerId = $membership['stripe_customer_id'];
@@ -70,19 +83,21 @@ final class StripeBillingService
                 'quantity' => 1,
                 'price_data' => [
                     'currency' => 'usd',
-                    'unit_amount' => $plan['price_cents'],
-                    'recurring' => ['interval' => $plan['billing_interval']],
-                    'product_data' => ['name' => 'ONSLO AI Pro membership'],
+                    'unit_amount' => $amount,
+                    'recurring' => ['interval' => $period],
+                    'product_data' => ['name' => 'ONSLO AI ' . $plan['display_name'] . ' membership'],
                 ],
             ]],
             'metadata' => [
                 'garwin_user_id' => (string) $userId,
-                'plan_key' => 'pro',
+                'plan_key' => $plan['plan_key'],
+                'billing_period' => $period,
             ],
             'subscription_data' => [
                 'metadata' => [
                     'garwin_user_id' => (string) $userId,
-                    'plan_key' => 'pro',
+                    'plan_key' => $plan['plan_key'],
+                    'billing_period' => $period,
                 ],
             ],
         ], 'garwin-checkout-' . bin2hex(random_bytes(16)));
@@ -494,7 +509,7 @@ final class StripeBillingService
     {
         $package = StoragePackageService::get($packageKey);
         $membership = $this->membership($userId);
-        if ($membership['plan_key'] !== 'pro' || !in_array($membership['status'], ['active', 'trialing'], true)) {
+        if (!$this->hasPaidMembership($membership) || !in_array($membership['status'], ['active', 'trialing'], true)) {
             throw new RuntimeException('An active Host Member subscription is required to purchase additional storage.');
         }
         $customerId = $membership['stripe_customer_id'];
@@ -1551,7 +1566,18 @@ final class StripeBillingService
             in_array($status, ['active', 'trialing'], true)
             || ($status === 'past_due' && $periodEndTimestamp !== false && $periodEndTimestamp > time())
         );
-        $plan = (new MembershipPlanService($this->pdo))->get($isPro ? 'pro' : 'free');
+        // The plan comes from the subscription's metadata; subscriptions made before the plan builder say "pro".
+        $plans = new MembershipPlanService($this->pdo);
+        $paidPlanKey = is_array($metadata) && is_string($metadata['plan_key'] ?? null) ? $metadata['plan_key'] : 'pro';
+        try {
+            $paidPlan = $plans->get($paidPlanKey);
+            if (!MembershipPlanService::isPaid($paidPlan)) {
+                $paidPlan = $plans->get('pro');
+            }
+        } catch (RuntimeException) {
+            $paidPlan = $plans->get('pro');
+        }
+        $plan = $isPro ? $paidPlan : $plans->get('free');
         $statement = $this->pdo->prepare(
             'UPDATE memberships
              SET plan_key = :plan_key,
@@ -1581,6 +1607,23 @@ final class StripeBillingService
             'updated_at' => gmdate('Y-m-d H:i:s'),
             'user_id' => $userId,
         ]);
+        $period = is_array($metadata) && ($metadata['billing_period'] ?? '') === 'year' ? 'year' : 'month';
+        try {
+            $this->pdo->prepare('UPDATE memberships SET billing_period = :period WHERE user_id = :user_id')
+                ->execute(['period' => $period, 'user_id' => $userId]);
+        } catch (\PDOException) {
+            // billing_period arrives with the plan-builder migration.
+        }
+    }
+
+    /** True for any paid plan, including ones created in the plan builder. */
+    public function hasPaidMembership(array $membership): bool
+    {
+        try {
+            return MembershipPlanService::isPaid((new MembershipPlanService($this->pdo))->get((string) $membership['plan_key']));
+        } catch (RuntimeException) {
+            return false;
+        }
     }
 
     private function verifySignature(string $payload, string $signature, string $secret): void

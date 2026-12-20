@@ -317,6 +317,10 @@ final class AppZoneController
             set_flash_message('error', 'Paid items must be purchased through Stripe Checkout.');
             redirect('/appzone');
         }
+        if (!(new \App\Services\MembershipPlanService($pdo))->allows((int) $user['id'], 'free_app_downloads')) {
+            set_flash_message('error', 'Your plan does not include app downloads. Upgrade on the Billing page to add apps.');
+            redirect('/appzone');
+        }
 
         $now = gmdate('Y-m-d H:i:s');
         if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'mysql') {
@@ -356,6 +360,11 @@ final class AppZoneController
         $launchUrl = $item->fetchColumn();
         if (!is_string($launchUrl) || !$this->isAppLaunchUrl($launchUrl)) {
             set_flash_message('error', 'That AppZone item is not available.');
+            redirect('/appzone');
+        }
+
+        if (!(new \App\Services\MembershipPlanService(app_db()))->allows((int) $user['id'], 'paid_app_downloads')) {
+            set_flash_message('error', 'Your plan does not include paid app downloads. Upgrade on the Billing page to buy apps.');
             redirect('/appzone');
         }
 

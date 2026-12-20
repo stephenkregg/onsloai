@@ -96,7 +96,7 @@ final class AiBudgetService
                      purchased_tokens = purchased_tokens - :purchased_tokens,
                      updated_at = :updated_at
                  WHERE user_id = :user_id
-                   AND budget_tokens - spent_tokens >= :required_monthly_tokens
+                   AND budget_tokens >= spent_tokens + :required_monthly_tokens
                    AND purchased_tokens >= :required_purchased_tokens'
             );
             $update->execute([

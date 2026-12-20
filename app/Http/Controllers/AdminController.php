@@ -838,41 +838,83 @@ final class AdminController
 
     public function saveMembershipPlan(): void
     {
-        if ($this->requireAdmin() === null || !$this->validateCsrf()) {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
             return;
         }
-
-        $planKey = $_POST['plan_key'] ?? '';
-        $priceInput = $_POST['monthly_price'] ?? '';
-        $storageInput = $_POST['storage_gb'] ?? '';
-        $tokenInput = $_POST['ai_tokens'] ?? '';
-        $seatsInput = $_POST['team_seats'] ?? '';
-        if (!is_string($planKey) || !is_string($priceInput) || !is_string($storageInput)
-            || !is_string($tokenInput) || !is_string($seatsInput)
-            || !preg_match('/\A\d{1,6}(?:\.\d{1,2})?\z/', $priceInput)
-            || !preg_match('/\A\d{1,6}\z/', $storageInput)
-            || !preg_match('/\A\d{1,9}\z/', $tokenInput)
-            || !preg_match('/\A\d{1,5}\z/', $seatsInput)) {
-            set_flash_message('error', 'Enter valid plan prices, storage, AI token allowances, and seat limits.');
-            redirect('/admin/settings?tab=plans');
-        }
-
+        $planKey = is_string($_POST['plan_key'] ?? null) ? $_POST['plan_key'] : '';
         try {
             (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
-            (new MembershipPlanService(app_db()))->update(
-                $planKey,
-                (int) round((float) $priceInput * 100),
-                (int) $storageInput,
-                (int) $tokenInput,
-                (int) $seatsInput,
-                $planKey === 'free' || isset($_POST['enabled'])
-            );
-            set_flash_message('success', ucfirst($planKey) . ' membership settings saved.');
+            $input = $this->planFormInput();
+            (new MembershipPlanService(app_db()))->save($planKey, $input);
+            $this->auditSafely((int) $admin['id'], 'plan.update', 'Saved plan ' . $input['display_name'] . ' (' . $planKey . ')');
+            set_flash_message('success', $input['display_name'] . ' plan saved.');
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
 
         redirect('/admin/settings?tab=plans');
+    }
+
+    public function createMembershipPlan(): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            $input = $this->planFormInput();
+            $planKey = (new MembershipPlanService(app_db()))->create($input);
+            $this->auditSafely((int) $admin['id'], 'plan.create', 'Created plan ' . $input['display_name'] . ' (' . $planKey . ')');
+            set_flash_message('success', $input['display_name'] . ' plan created.'
+                . ($input['enabled'] ? ' Members can choose it on their Billing page now.' : ' It stays hidden until you tick "Available to members".'));
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+
+        redirect('/admin/settings?tab=plans');
+    }
+
+    /** Reads the Create / Edit plan form. Prices arrive as dollars ("49.99"). @return array<string, mixed> */
+    private function planFormInput(): array
+    {
+        $dollars = static function (string $field): ?int {
+            $value = trim((string) ($_POST[$field] ?? ''));
+            if ($value === '') {
+                return null;
+            }
+            if (!preg_match('/\A\d{1,7}(?:\.\d{1,2})?\z/', $value)) {
+                throw new InvalidArgumentException('Enter prices like 49.99.');
+            }
+
+            return (int) round((float) $value * 100);
+        };
+        $whole = static function (string $field): int {
+            $value = trim((string) ($_POST[$field] ?? ''));
+            if (!preg_match('/\A\d{1,9}\z/', $value)) {
+                throw new InvalidArgumentException('Enter whole numbers for tokens, storage and team seats.');
+            }
+
+            return (int) $value;
+        };
+        $isFree = ($_POST['is_free'] ?? '') === '1';
+
+        return [
+            'display_name' => (string) ($_POST['display_name'] ?? ''),
+            'description' => (string) ($_POST['description'] ?? ''),
+            'is_free' => $isFree,
+            'monthly_price_cents' => $isFree ? 0 : ($dollars('monthly_price') ?? 0),
+            'yearly_price_cents' => $isFree ? null : $dollars('yearly_price'),
+            'ai_tokens' => $whole('ai_tokens'),
+            'storage_gb' => $whole('storage_gb'),
+            'team_seats' => $whole('team_seats'),
+            'free_app_downloads' => ($_POST['free_app_downloads'] ?? '') === '1',
+            'paid_app_downloads' => ($_POST['paid_app_downloads'] ?? '') === '1',
+            'support_level' => (string) ($_POST['support_level'] ?? ''),
+            'team_messaging' => ($_POST['team_messaging'] ?? '') === '1',
+            'enabled' => ($_POST['enabled'] ?? '') === '1',
+        ];
     }
 
     public function saveIntegration(): void

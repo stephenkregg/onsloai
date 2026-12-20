@@ -288,3 +288,25 @@ document.addEventListener('submit', (event) => {
         setTimeout(() => { button.disabled = true; button.textContent = button.dataset.busyText; }, 0);
     }
 });
+
+// Plan builder: hide prices for FREE plans and fill the yearly price as 12 × monthly until it is edited by hand.
+document.querySelectorAll('[data-plan-form]').forEach(function (form) {
+    var monthly = form.querySelector('[data-plan-monthly]');
+    var yearly = form.querySelector('[data-plan-yearly]');
+    var sync = function () {
+        var checked = form.querySelector('[data-plan-free]:checked');
+        var free = !checked || checked.value === '1';
+        form.querySelectorAll('[data-plan-paid]').forEach(function (field) { field.hidden = free; });
+        if (monthly) { monthly.required = !free; }
+    };
+    form.querySelectorAll('[data-plan-free]').forEach(function (radio) { radio.addEventListener('change', sync); });
+    sync();
+    if (monthly && yearly) {
+        var autoFilled = yearly.value === '' || Math.abs(parseFloat(yearly.value) - parseFloat(monthly.value || '0') * 12) < 0.005;
+        monthly.addEventListener('input', function () {
+            var value = parseFloat(monthly.value);
+            if (autoFilled && !isNaN(value)) { yearly.value = (value * 12).toFixed(2); }
+        });
+        yearly.addEventListener('input', function () { autoFilled = yearly.value === ''; });
+    }
+});

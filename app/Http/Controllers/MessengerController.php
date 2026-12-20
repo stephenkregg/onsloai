@@ -167,6 +167,11 @@ final class MessengerController
                 $error = 'You cannot message yourself.';
             } elseif (!(new TeamService(app_db()))->sameTeam((int) $user['id'], (int) $recipientId)) {
                 $error = 'You can only message members of your team.';
+            } else {
+                $hostId = (new TeamService(app_db()))->activeTeamHostIdForUser((int) $user['id']);
+                if ($hostId !== null && !(new \App\Services\MembershipPlanService(app_db()))->allows($hostId, 'team_messaging')) {
+                    $error = 'Messaging between Host and Team Members is not included in this team\'s plan.';
+                }
             }
         }
 

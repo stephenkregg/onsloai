@@ -96,6 +96,7 @@ $router->post('/login', [$auth, 'login']);
 $router->post('/logout', [$auth, 'logout']);
 $router->get('/billing', [$billing, 'index']);
 $router->post('/billing/checkout', [$billing, 'checkout']);
+$router->post('/billing/free-plan', [$billing, 'chooseFreePlan']);
 $router->post('/billing/ai-tokens/checkout', [$billing, 'purchaseAiTokens']);
 $router->post('/billing/storage/checkout', [$billing, 'purchaseStoragePackage']);
 $router->post('/billing/portal', [$billing, 'portal']);
@@ -224,6 +225,7 @@ $router->post('/admin/demo-apps/create', [$admin, 'createDemoApps']);
 $router->post('/admin/demo-apps/remove', [$admin, 'removeDemoApps']);
 $router->post('/admin/demo/batch', [$admin, 'demoBatch']);
 $router->post('/admin/membership-plans', [$admin, 'saveMembershipPlan']);
+$router->post('/admin/membership-plans/create', [$admin, 'createMembershipPlan']);
 
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 

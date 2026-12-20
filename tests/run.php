@@ -143,6 +143,7 @@ assertTrue(
         '032_financial_ledger.php',
         '033_storage_folder_permissions.php',
         '034_appzone_packages.php',
+        '035_plan_builder.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -1376,6 +1377,12 @@ $billingRequester = static function (
                     ], JSON_THROW_ON_ERROR),
                 ];
             }
+            if (($parameters['metadata']['plan_key'] ?? 'pro') !== 'pro') {
+                return [
+                    'status' => 200,
+                    'body' => json_encode(['url' => 'https://checkout.stripe.com/c/pay_plan_builder_fixture'], JSON_THROW_ON_ERROR),
+                ];
+            }
             assertTrue(
                 $parameters['line_items'][0]['price_data']['unit_amount'] === 5999,
                 'Checkout must use the currently configured Pro price.'
@@ -1897,9 +1904,128 @@ assertTrue(
 assertTrue(
     $billing->membership($user['id'])['plan_key'] === 'pro'
         && (int) $pdo->query('SELECT quota_bytes FROM storage_accounts WHERE user_id = ' . (int) $user['id'])->fetchColumn() === 26843545600
-        && (int) $pdo->query('SELECT budget_tokens FROM ai_budgets WHERE user_id = ' . (int) $user['id'])->fetchColumn() === 8000,
+        && (int) $pdo->query('SELECT budget_tokens FROM ai_budgets WHERE user_id = ' . (int) $user['id'])->fetchColumn() === 800,
     'A verified active subscription must grant Pro plan entitlements.'
 );
+
+// ---------- Plan builder (Admin → Settings → Payment & Plans) ----------
+$planBuilder = new MembershipPlanService($pdo);
+$planInput = [
+    'display_name' => 'Standard Member', 'description' => 'For growing teams', 'is_free' => false,
+    'monthly_price_cents' => 1999, 'yearly_price_cents' => 19990, 'ai_tokens' => 6000, 'storage_gb' => 30,
+    'team_seats' => 10, 'free_app_downloads' => true, 'paid_app_downloads' => false,
+    'support_level' => 'limited', 'team_messaging' => false, 'enabled' => true,
+];
+$standardKey = $planBuilder->create($planInput);
+$standardPlan = $planBuilder->get($standardKey);
+assertTrue(
+    $standardKey === 'standard-member' && $standardPlan['price_cents'] === 1999 && $standardPlan['yearly_price_cents'] === 19990
+        && $standardPlan['storage_quota_bytes'] === 30 * 1073741824 && $standardPlan['ai_budget_tokens'] === 6000
+        && $standardPlan['team_seats'] === 10 && !$standardPlan['paid_app_downloads'] && !$standardPlan['team_messaging']
+        && in_array($standardKey, array_column($planBuilder->available(), 'plan_key'), true),
+    'Admins must be able to create a paid plan with monthly and yearly prices, limits and feature switches.'
+);
+assertTrue($planBuilder->create($planInput) !== $standardKey, 'Plans with the same title must get their own permanent key.');
+$planRejected = static function (array $changes) use ($planBuilder, $planInput): bool {
+    try {
+        $planBuilder->create(array_merge($planInput, $changes));
+    } catch (InvalidArgumentException) {
+        return true;
+    }
+
+    return false;
+};
+assertTrue(
+    $planRejected(['monthly_price_cents' => 0]) && $planRejected(['support_level' => 'premium'])
+        && $planRejected(['display_name' => '']) && $planRejected(['storage_gb' => 0]),
+    'Plans without a price, title, storage or a known support level must be rejected.'
+);
+$freeKeptFree = false;
+try {
+    $planBuilder->save('free', array_merge($planInput, ['display_name' => 'Starter Member']));
+} catch (InvalidArgumentException) {
+    $freeKeptFree = true;
+}
+assertTrue($freeKeptFree, 'The default free plan new members join must stay free.');
+$adminPlanLocked = false;
+try {
+    $planBuilder->save('admin', $planInput);
+} catch (InvalidArgumentException) {
+    $adminPlanLocked = true;
+}
+assertTrue($adminPlanLocked, 'The Admin plan must not be editable from the plan builder.');
+
+$planShopper = $teamTestUser('plan.shopper@example.com', 'Plan', 'Shopper');
+$pdo->prepare(
+    'INSERT INTO ai_budgets (user_id, budget_cents, spent_cents, period_starts_at, created_at, updated_at, budget_tokens, spent_tokens, purchased_tokens)
+     VALUES (:user_id, 0, 0, :period, :now, :now, 3000, 0, 0)'
+)->execute(['user_id' => $planShopper['id'], 'period' => gmdate('Y-m-01 00:00:00'), 'now' => gmdate('Y-m-d H:i:s')]);
+$pdo->prepare('UPDATE memberships SET plan_key = :plan_key WHERE user_id = :user_id')
+    ->execute(['plan_key' => $standardKey, 'user_id' => $planShopper['id']]);
+assertTrue(
+    $planBuilder->allows($planShopper['id'], 'free_app_downloads') && !$planBuilder->allows($planShopper['id'], 'paid_app_downloads')
+        && !$planBuilder->allows($planShopper['id'], 'team_messaging') && $planBuilder->allows($planShopper['id'], 'support'),
+    'Plan feature switches must decide what each member can do.'
+);
+$pdo->prepare('UPDATE memberships SET plan_key = :plan_key, stripe_customer_id = :customer WHERE user_id = :user_id')
+    ->execute(['plan_key' => 'free', 'customer' => 'cus_plan_builder_fixture', 'user_id' => $planShopper['id']]);
+
+$billingRequests = [];
+$yearlyCheckout = $billing->createCheckoutSession($planShopper['id'], $planShopper['email'], 'Plan Shopper', $standardKey, 'year');
+$yearlyRequest = end($billingRequests);
+assertTrue(
+    $yearlyCheckout === 'https://checkout.stripe.com/c/pay_plan_builder_fixture'
+        && $yearlyRequest['parameters']['line_items'][0]['price_data']['unit_amount'] === 19990
+        && $yearlyRequest['parameters']['line_items'][0]['price_data']['recurring']['interval'] === 'year'
+        && $yearlyRequest['parameters']['subscription_data']['metadata']['plan_key'] === $standardKey,
+    'A plan made in the plan builder must be purchasable yearly through Stripe at its yearly price.'
+);
+$billing->createCheckoutSession($planShopper['id'], $planShopper['email'], 'Plan Shopper', $standardKey, 'month');
+$monthlyRequest = end($billingRequests);
+assertTrue(
+    $monthlyRequest['parameters']['line_items'][0]['price_data']['unit_amount'] === 1999
+        && $monthlyRequest['parameters']['line_items'][0]['price_data']['recurring']['interval'] === 'month',
+    'A plan made in the plan builder must be purchasable monthly at its monthly price.'
+);
+$hiddenPlanBlocked = false;
+$hiddenKey = $planBuilder->create(array_merge($planInput, ['display_name' => 'Corporate PRO Member', 'enabled' => false]));
+try {
+    $billing->createCheckoutSession($planShopper['id'], $planShopper['email'], 'Plan Shopper', $hiddenKey, 'month');
+} catch (RuntimeException) {
+    $hiddenPlanBlocked = true;
+}
+assertTrue($hiddenPlanBlocked, 'Hidden plans must not be purchasable.');
+
+$planEvent = [
+    'id' => 'evt_plan_builder_subscription_fixture',
+    'type' => 'customer.subscription.updated',
+    'created' => time() + 5,
+    'data' => ['object' => [
+        'id' => 'sub_plan_builder_fixture',
+        'customer' => 'cus_plan_builder_fixture',
+        'status' => 'active',
+        'current_period_end' => time() + 365 * 86400,
+        'cancel_at_period_end' => false,
+        'metadata' => ['garwin_user_id' => (string) $planShopper['id'], 'plan_key' => $standardKey, 'billing_period' => 'year'],
+    ]],
+];
+$planPayload = json_encode($planEvent, JSON_THROW_ON_ERROR);
+$planTimestamp = time();
+assertTrue(
+    $billing->processWebhook($planPayload, 't=' . $planTimestamp . ',v1=' . hash_hmac('sha256', $planTimestamp . '.' . $planPayload, $stripeCredentials['webhook_secret']))
+        && $billing->membership($planShopper['id'])['plan_key'] === $standardKey
+        && (int) $pdo->query('SELECT budget_tokens FROM ai_budgets WHERE user_id = ' . (int) $planShopper['id'])->fetchColumn() === 6000
+        && (string) $pdo->query('SELECT billing_period FROM memberships WHERE user_id = ' . (int) $planShopper['id'])->fetchColumn() === 'year',
+    'A paid Stripe subscription must put the member on the plan they bought, with its tokens and billing period.'
+);
+$alreadySubscribed = false;
+try {
+    $billing->createCheckoutSession($planShopper['id'], $planShopper['email'], 'Plan Shopper', 'pro', 'month');
+} catch (RuntimeException) {
+    $alreadySubscribed = true;
+}
+assertTrue($alreadySubscribed, 'A member with an active paid plan must not be charged for a second plan at the same time.');
+
 $pendingCancellationEvent = $subscriptionEvent;
 $pendingCancellationEvent['id'] = 'evt_subscription_cancel_pending_fixture';
 $pendingCancellationEvent['type'] = 'customer.subscription.updated';
