@@ -8,7 +8,7 @@ $publicRoot = __DIR__;
 $candidate = realpath($publicRoot . $assetPath);
 
 if (
-    (str_starts_with($assetPath, '/assets/') || str_starts_with($assetPath, '/uploads/appzone/') || str_starts_with($assetPath, '/downloads/'))
+    (str_starts_with($assetPath, '/assets/') || str_starts_with($assetPath, '/uploads/appzone/') || str_starts_with($assetPath, '/downloads/') || $assetPath === '/favicon.svg')
     && is_string($candidate)
     && str_starts_with($candidate, $publicRoot . DIRECTORY_SEPARATOR)
     && is_file($candidate)

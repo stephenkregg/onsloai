@@ -1,7 +1,9 @@
 <?php
 // The theme is written on <html> by the server, so the first paint is already in the member's
-// theme (no flash). Members default to dark; signed-out pages use the light marketing style.
-$theme = $user !== null ? (new App\Services\ThemeService(app_db()))->forUser((int) $user['id']) : App\Services\ThemeService::LIGHT;
+// theme (no flash). Members default to dark; the home page is dark too; other signed-out pages use the light style.
+$theme = $user !== null
+    ? (new App\Services\ThemeService(app_db()))->forUser((int) $user['id'])
+    : (!empty($isHome) ? App\Services\ThemeService::DARK : App\Services\ThemeService::LIGHT);
 ?>
 <!doctype html>
 <html lang="en" data-theme="<?= e($theme) ?>" data-bs-theme="<?= e($theme) ?>">
@@ -154,7 +156,7 @@ if ($navigation !== null) {
     <div class="app-shell<?= $sidebarCollapsed ? ' sidebar-collapsed' : '' ?><?= $modulePane !== null ? ' has-module-pane' : '' ?><?= (int) ($appWindowMode ?? 0) === 3 ? ' is-app-fullscreen' : '' ?>" data-app-shell data-sidebar-collapsed="<?= $sidebarCollapsed ? 'true' : 'false' ?>" data-csrf="<?= e($csrfToken) ?>">
         <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
             <div class="sidebar-head">
-                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO AI home"><img src="/assets/images/logo.png?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/images/logo.png') ?>" alt=""></a>
+                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO AI home"><?php $brandSize = 'sm'; require __DIR__ . '/partials/brand.php'; ?></a>
                 <button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="true" aria-label="Collapse the sidebar to icons" title="Collapse to icons"><?= $icon('sidebar') ?></button>
             </div>
             <nav class="sidebar-nav" aria-label="Apps">
@@ -548,8 +550,8 @@ if ($navigation !== null) {
         <?php endif; ?>
     </div>
 <?php else: ?>
-    <header class="public-header">
-        <a class="brand" href="/"><img src="/assets/images/logo.png?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/images/logo.png') ?>" alt="ONSLO AI"></a>
+    <header class="public-header<?= !empty($isHome) ? ' public-header--home' : '' ?>">
+        <a class="brand" href="/" aria-label="ONSLO AI home"><?php $brandSize = !empty($isHome) ? 'lg' : 'md'; require __DIR__ . '/partials/brand.php'; ?></a>
         <nav aria-label="Account navigation">
             <a class="text-link header-login" href="/login">Login</a>
             <a class="button button-small header-cta" href="/register">Get Started FREE</a>
