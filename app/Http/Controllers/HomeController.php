@@ -12,7 +12,7 @@ final class HomeController
             redirect('/assistant');
         }
 
-        render('home', ['title' => 'AI workspace for modern teams']);
+        render('home', ['title' => 'AI workspace for modern teams', 'isHome' => true]);
     }
 
     public function terms(): void

@@ -680,3 +680,85 @@ a.ui-list__item:hover .ui-list__title { color: var(--onslo-blue-ink); }
 
 /* Flash message: something worked, but needs a follow-up (e.g. invite created but not emailed). */
 .admin-alert.warning { border-color: color-mix(in srgb, var(--onslo-orange) 45%, transparent); background: color-mix(in srgb, var(--onslo-orange) 12%, transparent); color: var(--onslo-orange-ink, inherit); }
+
+/* ---------------------------------------------------------------------------------------------
+   Logo + "Onsi", the logo's character (the first O of ONSLO with a face and an AI spark).
+   --------------------------------------------------------------------------------------------- */
+.onslo-brand { display: inline-flex; align-items: center; gap: .32em; line-height: 0; }
+.onslo-brand .onsi { flex: 0 0 auto; width: auto; overflow: visible; }
+.onslo-brand .onslo-wordmark { display: block; width: auto; max-width: none; object-fit: contain; filter: none !important; opacity: 1 !important; }
+.onslo-wordmark--dark { display: none !important; }
+[data-theme="dark"] .onslo-wordmark--light { display: none !important; }
+[data-theme="dark"] .onslo-wordmark--dark { display: block !important; }
+.onsi-face { fill: #fff; }
+.onsi-eyes ellipse { fill: #0b1d3a; }
+.onsi-glint { fill: #fff; }
+.onsi-smile { fill: none; stroke: #0b1d3a; stroke-width: 2.2; stroke-linecap: round; }
+.onsi-antenna { stroke: #2f7bff; stroke-width: 2.6; stroke-linecap: round; }
+.onsi-star { fill: #ff9f1c; }
+[data-theme="dark"] .onsi-face { fill: #eef4ff; }
+
+/* Sizes: the wordmark height; Onsi is a little taller so it reads as the character next to the name. */
+.onslo-brand--sm { gap: 6px; }
+.onslo-brand--sm .onslo-wordmark { height: 17px !important; }
+.onslo-brand--sm .onsi { height: 27px; }
+.onslo-brand--md .onslo-wordmark { height: 30px !important; }
+.onslo-brand--md .onsi { height: 42px; }
+.onslo-brand--lg .onslo-wordmark { height: 46px !important; }
+.onslo-brand--lg .onsi { height: 64px; }
+.sidebar .sidebar-brand img.onslo-wordmark { height: 17px !important; max-width: none; }
+.sidebar-brand { flex: 0 0 auto; overflow: visible; }
+
+/* Home page: bigger, bolder logo with a soft brand glow. */
+.public-header--home { padding-top: 22px; padding-bottom: 22px; }
+.public-header--home .onslo-brand { gap: 12px; }
+.public-header--home .onslo-wordmark { filter: drop-shadow(0 0 .6px rgba(11, 79, 224, .9)) drop-shadow(0 6px 18px rgba(47, 123, 255, .28)) !important; }
+[data-theme="dark"] .public-header--home .onslo-wordmark { filter: drop-shadow(0 0 .6px rgba(120, 170, 255, .8)) drop-shadow(0 6px 16px rgba(47, 123, 255, .35)) !important; }
+@media (max-width: 640px) {
+    .public-header .onslo-brand { gap: 6px; }
+    .onslo-brand--lg .onslo-wordmark, .onslo-brand--md .onslo-wordmark { height: 19px !important; }
+    .onslo-brand--lg .onsi, .onslo-brand--md .onsi { height: 30px; }
+    .public-header--home { padding-top: 18px; padding-bottom: 14px; }
+}
+@media (max-width: 339px) {
+    .public-header .onslo-wordmark { display: none !important; }
+    .onslo-brand--lg .onsi, .onslo-brand--md .onsi { height: 36px; }
+}
+
+/* Onsi blinks every few seconds and its spark twinkles; a little hop on hover. Off for reduced motion. */
+.onsi-eyes { transform-box: fill-box; transform-origin: center; animation: onsi-blink 5.5s infinite; }
+.onsi-star { transform-box: fill-box; transform-origin: center; animation: onsi-twinkle 3.2s ease-in-out infinite; }
+.onsi-body, .onsi-spark { transition: transform .25s cubic-bezier(.3, 1.6, .5, 1); }
+a:hover .onsi-body, a:focus-visible .onsi-body { transform: translateY(-2px); }
+a:hover .onsi-spark, a:focus-visible .onsi-spark { transform: translateY(-3px); }
+@keyframes onsi-blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(.1); } }
+@keyframes onsi-twinkle { 0%, 100% { transform: scale(1) rotate(0); opacity: 1; } 50% { transform: scale(.72) rotate(45deg); opacity: .8; } }
+@media (prefers-reduced-motion: reduce) {
+    .onsi-eyes, .onsi-star { animation: none; }
+    .onsi-body, .onsi-spark { transition: none; }
+}
+
+/* Collapsed sidebar: Onsi alone stands in for the logo. */
+.sidebar-collapsed .sidebar-brand { display: inline-flex !important; }
+.sidebar-collapsed .sidebar-brand .onslo-wordmark { display: none !important; }
+.offline-logo { display: inline-flex; width: auto; justify-content: center; }
+@media (min-width: 681px) {
+    .sidebar-collapsed .sidebar-head { flex-direction: column; gap: 8px; }
+    .sidebar-collapsed .sidebar-brand .onsi { height: 30px; }
+}
+
+/* Home page in dark: solid dark cards instead of see-through white, readable buttons. */
+.onslo-brand--xs .onsi { height: 22px; }
+.onslo-brand--xs .onslo-wordmark { display: none !important; }
+.hx-rail-logo { background: transparent !important; }
+.public-header--home { padding-top: 30px; }
+[data-theme="dark"] .feature-card,
+[data-theme="dark"] .price-card:not(.featured),
+[data-theme="dark"] .logo-row span { background: var(--onslo-card); border-color: var(--onslo-border); box-shadow: none; }
+[data-theme="dark"] .feature-card h3, [data-theme="dark"] .price-card strong { color: var(--onslo-text); }
+[data-theme="dark"] .feature-card p, [data-theme="dark"] .price-card p, [data-theme="dark"] .price-card li,
+[data-theme="dark"] .price-card strong span, [data-theme="dark"] .logo-row span { color: var(--onslo-text-2); }
+[data-theme="dark"] .public-main .hero-actions .hero-cta { border-color: #fff; background: #fff; color: #080c13; }
+[data-theme="dark"] .public-main .hero-actions .hero-cta:hover { border-color: #dfe6ef; background: #dfe6ef; color: #080c13; }
+[data-theme="dark"] .public-main .hero-actions .hero-outline { border-color: rgba(255, 255, 255, .55); color: #f4f7fb; }
+[data-theme="dark"] .public-main .hero-actions .hero-outline:hover { border-color: #fff; background: #fff; color: #080c13; }
