@@ -98,6 +98,7 @@ final class UsageLimitService
         }
         $status = $this->status((int) $user['id']);
         $this->recordBlockState((int) $user['id'], $status['blocked']);
+        $this->emailAtThresholds((int) $user['id'], $status);
         $level = self::level($status['worst']);
         if ($level === 0) {
             return null;
@@ -116,6 +117,36 @@ final class UsageLimitService
             'tokens' => $status['tokens'],
             'resource' => $resource,
         ];
+    }
+
+    /** Optional email (Settings → Account → Notifications) once at 90% and once at 100%, reset below 80%. */
+    public function emailAtThresholds(int $userId, array $status): void
+    {
+        try {
+            $profiles = new AccountProfileService($this->pdo, dirname(__DIR__, 2));
+            $emailed = (int) ($profiles->preferences($userId)['usage_emailed_level'] ?? 0);
+            $level = self::level($status['worst']);
+            if ($level < 80 && $emailed > 0) {
+                $profiles->savePreferences($userId, ['usage_emailed_level' => 0]);
+
+                return;
+            }
+            $step = $level >= 100 ? 100 : ($level >= 90 ? 90 : 0);
+            if ($step === 0 || $emailed >= $step) {
+                return;
+            }
+            $profiles->savePreferences($userId, ['usage_emailed_level' => $step]);
+            $what = $status['worst_resource'] === 'storage' ? 'storage' : 'Assistant tokens';
+            $profiles->notify($userId, 'notify_usage_email',
+                $step >= 100 ? 'Your ONSLO AI ' . $what . ' are used up' : 'You\'ve used ' . $status['worst'] . '% of your ONSLO AI ' . $what,
+                $step >= 100
+                    ? 'You\'ve reached 100% of your ' . $what . ', so ' . ($what === 'storage' ? 'Storage' : 'the Assistant') . ' is paused until you upgrade. '
+                      . 'Upgrade or add a pack here: ' . AccountEmailService::url('/upgrade') . "\n\nIf the account stays full for " . self::GRACE_DAYS . ' days it is marked for deletion.'
+                    : 'You\'re running low on ' . $what . '. At 100% ' . ($what === 'storage' ? 'Storage' : 'the Assistant') . ' pauses until you upgrade: ' . AccountEmailService::url('/upgrade')
+            );
+        } catch (\Throwable) {
+            // Emails must never break page loads.
+        }
     }
 
     /** Remembers when the account first hit 100%, and forgets it (and any deletion flag) once it's back under. */

@@ -102,6 +102,7 @@ try {
     }
 }
 
+putenv('MAIL_DRIVER=log'); // never send real email from the test run
 $pdo = new PDO('sqlite::memory:', options: [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -148,6 +149,7 @@ assertTrue(
         '037_permissions_and_team_roles.php',
         '038_usage_limits.php',
         '039_addon_packs.php',
+        '040_account_profile.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -2823,6 +2825,99 @@ assertTrue(
         && $pdo->query('SELECT usage_blocked_since FROM users WHERE id = ' . (int) $usageUser['id'])->fetchColumn() === null,
     'Once the member is back under 100%, the block and the deletion flag must clear.'
 );
+
+// ---------- Account page: name, picture, email change, preferences ----------
+$accountRoot = sys_get_temp_dir() . '/onslo-account-test-' . bin2hex(random_bytes(4));
+mkdir($accountRoot . '/var', 0700, true);
+$profiles = new App\Services\AccountProfileService($pdo, $accountRoot);
+$accountOwner = $teamTestUser('account.owner@example.com', 'Acc', 'Owner');
+$pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :id')->execute(['hash' => password_hash('Account-Pass-123!', PASSWORD_DEFAULT), 'id' => $accountOwner['id']]);
+$profiles->updateName($accountOwner['id'], '  Ada ', ' Lovelace ');
+$nameRejected = false;
+try {
+    $profiles->updateName($accountOwner['id'], '', 'X');
+} catch (InvalidArgumentException) {
+    $nameRejected = true;
+}
+assertTrue(
+    $pdo->query('SELECT first_name || \' \' || last_name FROM users WHERE id = ' . (int) $accountOwner['id'])->fetchColumn() === 'Ada Lovelace' && $nameRejected,
+    'Members must be able to change their name, and empty names must be refused.'
+);
+
+if (App\Services\AccountProfileService::picturesSupported()) {
+    $image = imagecreatetruecolor(400, 300);
+    imagefill($image, 0, 0, imagecolorallocate($image, 30, 120, 200));
+    ob_start();
+    imagepng($image);
+    $png = (string) ob_get_clean();
+    $profiles->storeAvatar($accountOwner['id'], $png);
+    $stored = @getimagesize($profiles->avatarPath($accountOwner['id']));
+    assertTrue(is_array($stored) && $stored[0] === 256 && $stored[1] === 256 && $stored[2] === IMAGETYPE_JPEG
+        && $pdo->query('SELECT avatar_updated_at FROM users WHERE id = ' . (int) $accountOwner['id'])->fetchColumn() !== null,
+        'Profile pictures must be cropped to a 256×256 JPEG and recorded.');
+    $notImage = false;
+    try {
+        $profiles->storeAvatar($accountOwner['id'], '<?php echo "not a picture"; ?>');
+    } catch (InvalidArgumentException) {
+        $notImage = true;
+    }
+    assertTrue($notImage, 'Files that are not pictures must be refused as profile pictures.');
+    $profiles->removeAvatar($accountOwner['id']);
+    assertTrue(!is_file($profiles->avatarPath($accountOwner['id'])), 'Removing a profile picture must delete it.');
+}
+assertTrue(
+    $profiles->canViewAvatar(['id' => $accountOwner['id'], 'is_admin' => false], $accountOwner['id'])
+        && $profiles->canViewAvatar(['id' => $hostA['id'], 'is_admin' => false], $managerA['id'])
+        && !$profiles->canViewAvatar(['id' => $hostB['id'], 'is_admin' => false], $managerA['id'])
+        && $profiles->canViewAvatar(['id' => $hostB['id'], 'is_admin' => true], $managerA['id']),
+    'Profile pictures must be visible to the owner, their team and admins only.'
+);
+
+$appUrlBeforeAccount = getenv('APP_URL');
+putenv('APP_URL=https://onsloai.test');
+$wrongPassword = false;
+try {
+    $profiles->requestEmailChange($accountOwner['id'], 'ada.new@example.com', 'wrong-password');
+} catch (InvalidArgumentException) {
+    $wrongPassword = true;
+}
+assertTrue($wrongPassword, 'Changing email must require the current password.');
+$tokensBeforeTaken = (int) $pdo->query("SELECT COUNT(*) FROM account_tokens WHERE purpose = 'change_email'")->fetchColumn();
+$profiles->requestEmailChange($accountOwner['id'], 'perm.host.b@example.com', 'Account-Pass-123!');
+assertTrue((int) $pdo->query("SELECT COUNT(*) FROM account_tokens WHERE purpose = 'change_email'")->fetchColumn() === $tokensBeforeTaken,
+    'Asking for an email that is already taken must quietly do nothing (no account enumeration).');
+$profiles->requestEmailChange($accountOwner['id'], 'Ada.New@example.com', 'Account-Pass-123!');
+assertTrue($pdo->query('SELECT email FROM users WHERE id = ' . (int) $accountOwner['id'])->fetchColumn() === 'account.owner@example.com',
+    'The email must not change until the new address confirms.');
+$changeToken = (new App\Services\AccountTokenService($pdo))->issue($accountOwner['id'], 'change_email', 3600, 'ada.new@example.com');
+assertTrue(
+    $profiles->confirmEmailChange($changeToken) === $accountOwner['id']
+        && $pdo->query('SELECT email FROM users WHERE id = ' . (int) $accountOwner['id'])->fetchColumn() === 'ada.new@example.com'
+        && $profiles->confirmEmailChange($changeToken) === null,
+    'Confirming the link must change the email once.'
+);
+$raceToken = (new App\Services\AccountTokenService($pdo))->issue($accountOwner['id'], 'change_email', 3600, 'perm.host.a@example.com');
+assertTrue($profiles->confirmEmailChange($raceToken) === null, 'An address taken after the link was sent must not be assigned.');
+putenv('APP_URL=' . (is_string($appUrlBeforeAccount) ? $appUrlBeforeAccount : ''));
+
+$profiles->savePreferences($accountOwner['id'], ['theme' => 'light', 'notify_team_email' => false]);
+$savedPreferences = $profiles->preferences($accountOwner['id']);
+assertTrue($savedPreferences['theme'] === 'light' && !$profiles->wantsEmail($accountOwner['id'], 'notify_team_email')
+    && $profiles->wantsEmail($accountOwner['id'], 'notify_usage_email'), 'Theme and notification preferences must be saved per member.');
+
+$accountUsage = new App\Services\UsageLimitService($pdo);
+$accountUsage->emailAtThresholds($accountOwner['id'], ['worst' => 92, 'worst_resource' => 'storage', 'storage' => 92, 'tokens' => 0, 'blocked' => false]);
+$afterNinety = (int) ($profiles->preferences($accountOwner['id'])['usage_emailed_level'] ?? 0);
+$accountUsage->emailAtThresholds($accountOwner['id'], ['worst' => 95, 'worst_resource' => 'storage', 'storage' => 95, 'tokens' => 0, 'blocked' => false]);
+$accountUsage->emailAtThresholds($accountOwner['id'], ['worst' => 100, 'worst_resource' => 'storage', 'storage' => 100, 'tokens' => 0, 'blocked' => true]);
+$afterFull = (int) ($profiles->preferences($accountOwner['id'])['usage_emailed_level'] ?? 0);
+$accountUsage->emailAtThresholds($accountOwner['id'], ['worst' => 40, 'worst_resource' => 'storage', 'storage' => 40, 'tokens' => 0, 'blocked' => false]);
+assertTrue($afterNinety === 90 && $afterFull === 100 && (int) ($profiles->preferences($accountOwner['id'])['usage_emailed_level'] ?? 0) === 0,
+    'Usage emails must go out once at 90% and once at 100%, and reset when usage drops below 80%.');
+@unlink($accountRoot . '/var/avatars/' . $accountOwner['id'] . '.jpg');
+@rmdir($accountRoot . '/var/avatars');
+@rmdir($accountRoot . '/var');
+@rmdir($accountRoot);
 
 $adminStorage = $pdo->prepare('SELECT storage_key FROM storage_accounts WHERE user_id = :user_id');
 $adminStorage->execute(['user_id' => $adminAuth['id']]);

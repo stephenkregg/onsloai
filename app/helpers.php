@@ -150,8 +150,38 @@ function icon_tile(string $name, string $size = '', ?string $color = null): stri
         . icon_svg($name, 'icon-tile-svg') . '</span>';
 }
 
+/** [public id, picture version] for a member with a profile picture, or null. Looked up once per request. */
+function user_avatar_info(int $userId): ?array
+{
+    static $cache = [];
+    if (!array_key_exists($userId, $cache)) {
+        try {
+            $statement = app_db()->prepare('SELECT user_id, avatar_updated_at FROM users WHERE id = :id');
+            $statement->execute(['id' => $userId]);
+            $row = $statement->fetch(PDO::FETCH_ASSOC);
+            $cache[$userId] = is_array($row) && is_string($row['avatar_updated_at'] ?? null) ? [(string) $row['user_id'], (string) $row['avatar_updated_at']] : null;
+        } catch (PDOException) {
+            $cache[$userId] = null; // before the profile-picture migration runs
+        }
+    }
+
+    return $cache[$userId];
+}
+
+function user_avatar_version(int $userId): ?string
+{
+    return user_avatar_info($userId)[1] ?? null;
+}
+
 function user_avatar(int|string $userId, string $name, string $size = ''): string
 {
+    $picture = is_numeric($userId) ? user_avatar_info((int) $userId) : null;
+    if ($picture !== null) {
+        $class = 'avatar user-avatar avatar-picture' . ($size !== '' ? ' avatar-' . e($size) : '');
+
+        return '<img class="' . $class . '" src="/account/avatar?u=' . rawurlencode($picture[0]) . '&amp;v=' . rawurlencode((string) strtotime($picture[1] . ' UTC'))
+            . '" alt="' . e($name) . '" title="' . e($name) . '" width="40" height="40">';
+    }
     $parts = preg_split('/\s+/u', trim($name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
     $initials = $parts === [] ? '?' : mb_strtoupper(mb_substr($parts[0], 0, 1));
     if (count($parts) > 1) {

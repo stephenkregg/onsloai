@@ -35,25 +35,10 @@ final class NavigationController
         redirect($return);
     }
 
+    /** The old profile page is now Settings → Account. */
     public function profile(): void
     {
-        $user = current_user();
-        if ($user === null) {
-            redirect('/login');
-        }
-
-        $statement = app_db()->prepare(
-            'SELECT u.created_at, COALESCE(p.display_name, m.plan_key) AS plan_name, s.quota_bytes, s.used_bytes
-             FROM users u
-             LEFT JOIN memberships m ON m.user_id = u.id
-             LEFT JOIN membership_plans p ON p.plan_key = m.plan_key
-             LEFT JOIN storage_accounts s ON s.user_id = u.id
-             WHERE u.id = :id LIMIT 1'
-        );
-        $statement->execute(['id' => $user['id']]);
-        $account = $statement->fetch(\PDO::FETCH_ASSOC) ?: [];
-
-        render('profile/index', ['title' => 'Your profile', 'user' => $user, 'account' => $account]);
+        redirect('/account');
     }
 
     public function help(): void
