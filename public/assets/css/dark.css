@@ -1346,6 +1346,28 @@ html[data-theme="dark"] .ai-action-done .ai-action-result { color: #75fad4; }
 html[data-theme="dark"] .ai-action-failed .ai-action-result { color: #ec8383; }
 html[data-theme="dark"] .ai-action-cancelled .ai-action-result { color: var(--muted); }
 html[data-theme="dark"] .ai-tool.is-on { background: #172745; color: #819eee; }
+html[data-theme="dark"] .contacts-head p { color: var(--muted); }
+html[data-theme="dark"] .contacts-search { border: 1px solid #3a3c40; background: #1a1a1a; }
+html[data-theme="dark"] .contacts-search input { border: 0; outline: 0; background: transparent; color: var(--ink); }
+html[data-theme="dark"] .contacts-filter a { color: #9fa2a8; text-decoration: none; }
+html[data-theme="dark"] .contacts-filter a.active, html[data-theme="dark"] .contacts-filter a:hover { background: #1c2128; color: var(--ink); }
+html[data-theme="dark"] .contact-form { border: 1px solid #333842; background: #1a1a1a; }
+html[data-theme="dark"] .contact-form .field { color: var(--muted); }
+html[data-theme="dark"] .contact-form input, html[data-theme="dark"] .contact-form textarea { border: 1px solid #3a3c40; background: #1a1a1a; color: var(--ink); }
+html[data-theme="dark"] .contacts-empty { border: 1px dashed #373c45; color: var(--muted); }
+html[data-theme="dark"] .contact-card { border: 1px solid #333842; background: #1a1a1a; }
+html[data-theme="dark"] .contact-avatar { background: linear-gradient(135deg, #14b8a6, #2563eb); color: #ffffff; }
+html[data-theme="dark"] .contact-sub { color: var(--muted); }
+html[data-theme="dark"] .contact-lines a { color: #819eee; text-decoration: none; }
+html[data-theme="dark"] .contact-badge { background: #172745; color: #819eee; }
+html[data-theme="dark"] .contact-star { border: 0; background: transparent; color: #9096a2; }
+html[data-theme="dark"] .contact-star.is-on { color: #f59e0b; }
+html[data-theme="dark"] .contact-star:hover { background: #1b1e24; }
+html[data-theme="dark"] .contact-notes-text { color: #9aa4b2; }
+html[data-theme="dark"] .contact-edit > summary { color: #9fa2a8; }
+html[data-theme="dark"] .contact-delete { color: #ec8383 !important; }
+html[data-theme="dark"] .gd-refresh-button { background: #1a1a1a; color: #b4b7b6; text-decoration: none; box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15); }
+html[data-theme="dark"] .gd-refresh-button:hover { background: #1d2225; }
 
 html[data-theme="dark"] {
     color-scheme: dark;

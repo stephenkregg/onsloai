@@ -56,9 +56,17 @@ final class AssistantToolbox
             ['name' => 'calendar_delete_event', 'description' => 'Cancel (delete) an event. The member must confirm on screen first.', 'input_schema' => ['type' => 'object', 'properties' => [
                 'event_id' => ['type' => 'integer'],
             ], 'required' => ['event_id']]],
-            ['name' => 'contacts_find', 'description' => "Find people the member can message (their team) by name or email. Use before messenger_send to get the right person.", 'input_schema' => ['type' => 'object', 'properties' => [
+            ['name' => 'contacts_find', 'description' => "Find people by name or email in the member's team and saved Contacts. Use before messenger_send to get the right person (only team members can be messaged).", 'input_schema' => ['type' => 'object', 'properties' => [
                 'name' => ['type' => 'string'],
             ], 'required' => ['name']]],
+            ['name' => 'contacts_add', 'description' => "Save a new contact in the member's Contacts app.", 'input_schema' => ['type' => 'object', 'properties' => [
+                'name' => ['type' => 'string'], 'email' => ['type' => 'string'], 'phone' => ['type' => 'string'],
+                'company' => ['type' => 'string'], 'title' => ['type' => 'string'], 'address' => ['type' => 'string'], 'notes' => ['type' => 'string'],
+            ], 'required' => ['name']]],
+            ['name' => 'contacts_update', 'description' => "Update a saved contact (use contacts_find first to get its id). Only the fields given change.", 'input_schema' => ['type' => 'object', 'properties' => [
+                'contact_id' => ['type' => 'integer'], 'name' => ['type' => 'string'], 'email' => ['type' => 'string'], 'phone' => ['type' => 'string'],
+                'company' => ['type' => 'string'], 'title' => ['type' => 'string'], 'address' => ['type' => 'string'], 'notes' => ['type' => 'string'],
+            ], 'required' => ['contact_id']]],
             ['name' => 'messenger_search', 'description' => "Search the member's own Messenger messages (sent and received). Optionally limit to one person.", 'input_schema' => ['type' => 'object', 'properties' => [
                 'query' => ['type' => 'string', 'description' => 'Words to look for; empty for the latest'],
                 'person' => ['type' => 'string', 'description' => 'Name or email of the other person'],
@@ -92,6 +100,15 @@ final class AssistantToolbox
                 'calendar_create_event' => $this->createEvent($input),
                 'calendar_update_event', 'calendar_delete_event', 'messenger_send' => $this->propose($name, $input),
                 'contacts_find' => $this->findContacts((string) ($input['name'] ?? '')),
+                'contacts_add' => ['saved' => true, 'contact_id' => (new ContactService($this->pdo))->save($this->userId, $input), 'link' => '/contacts'],
+                'contacts_update' => (function () use ($input): array {
+                    $contacts = new ContactService($this->pdo);
+                    $id = (int) ($input['contact_id'] ?? 0);
+                    $current = $contacts->find($this->userId, $id) ?? throw new InvalidArgumentException('That contact is not available.');
+                    $contacts->save($this->userId, array_merge($current, array_intersect_key($input, array_flip(ContactService::FIELDS))), $id);
+
+                    return ['updated' => true, 'contact_id' => $id];
+                })(),
                 'messenger_search' => $this->searchMessages((string) ($input['query'] ?? ''), (string) ($input['person'] ?? '')),
                 'messenger_read' => $this->readMessage((int) ($input['message_id'] ?? 0)),
                 default => throw new InvalidArgumentException('That action is not available.'),
@@ -252,7 +269,7 @@ final class AssistantToolbox
     {
         try {
             $statement = $this->pdo->prepare(
-                "SELECT name, email, phone, company FROM contacts WHERE user_id = :user_id
+                "SELECT id AS contact_id, name, email, phone, company, title FROM contacts WHERE user_id = :user_id
                  AND (LOWER(name) LIKE :q OR LOWER(COALESCE(email, '')) LIKE :q) ORDER BY name LIMIT 20"
             );
             $statement->execute(['user_id' => $this->userId, 'q' => '%' . $needle . '%']);
@@ -272,6 +289,17 @@ final class AssistantToolbox
             if ($needle !== '' && ($needle === mb_strtolower($member['email']) || $needle === $full || str_contains($full, $needle))) {
                 $matches[] = $member;
             }
+        }
+        if ($matches === [] && $needle !== '') {
+            // A saved contact with the email of a team member counts too ("message my accountant Sam").
+            foreach ($this->savedContacts($needle) as $contact) {
+                foreach ((new TeamService($this->pdo))->membersForUser($this->userId) as $member) {
+                    if (isset($contact['email']) && mb_strtolower((string) $member['email']) === mb_strtolower((string) $contact['email'])) {
+                        $matches[(int) $member['id']] = $member;
+                    }
+                }
+            }
+            $matches = array_values($matches);
         }
         if (count($matches) !== 1) {
             throw new InvalidArgumentException($matches === []

@@ -154,6 +154,7 @@ assertTrue(
         '042_assistant_attachments.php',
         '043_assistant_projects.php',
         '044_assistant_actions.php',
+        '045_contacts.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -997,12 +998,12 @@ preg_match('/<nav class="sidebar-nav">(.*?)<\/nav>/s', $dashboardHtml, $sidebarM
 $sidebarHtml = $sidebarMatch[1] ?? '';
 $sidebarItems = array_map(
     static fn (string $label): bool => str_contains($sidebarHtml, 'title="' . $label . '"'),
-    ['Assistant', 'Messenger', 'Calander', 'Apps', 'Storage', 'Upgrade', 'Help', 'Settings']
+    ['Assistant', 'Messenger', 'Calander', 'Contacts', 'Apps', 'Storage', 'Upgrade', 'Help', 'Settings']
 );
 assertTrue(
     $sidebarHtml !== ''
         && !in_array(false, $sidebarItems, true)
-        && substr_count($sidebarHtml, 'class="nav-link') === 6
+        && substr_count($sidebarHtml, 'class="nav-link') === 7
         && str_contains($sidebarHtml, 'class="sidebar-upgrade-button') && preg_match_all('/class="sidebar-icon-link[ "]/', $sidebarHtml) === 3 && str_contains($sidebarHtml, 'title="Account"')
         && preg_match('/title="Team [0-9]+\/[0-9]+"/', $sidebarHtml) === 1
         && !str_contains($sidebarHtml, 'data-nav-group')

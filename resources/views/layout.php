@@ -66,6 +66,7 @@ if ($navigation !== null) {
     $moduleKey = match (true) {
         str_starts_with($currentPath, '/messenger') => 'messenger',
         $currentPath === '/calendar' => 'calendar',
+        $currentPath === '/contacts' => 'contacts',
         $currentPath === '/storage' => 'storage',
         in_array($currentPath, ['/apps', '/appzone'], true) => 'apps',
         $currentPath === '/appzone/app' && (int) ($appWindowMode ?? 1) === 2 => 'apps',
@@ -96,6 +97,11 @@ if ($navigation !== null) {
         'calendar' => ['label' => 'Calander', 'icon' => 'calendar', 'links' => [
             ['label' => 'Calendar view', 'href' => '/calendar', 'icon' => 'calendar'],
             ['label' => 'Add event', 'href' => '/calendar#event-form', 'icon' => 'calendar'],
+        ]],
+        'contacts' => ['label' => 'Contacts', 'icon' => 'contacts', 'links' => [
+            ['label' => 'All contacts', 'href' => '/contacts', 'icon' => 'contacts'],
+            ['label' => 'Favorites', 'href' => '/contacts?view=favorites', 'icon' => 'star'],
+            ['label' => 'New contact', 'href' => '/contacts#new-contact', 'icon' => 'contacts'],
         ]],
         'apps' => ['label' => 'Apps', 'icon' => 'apps', 'links' => [
             ['label' => 'AppZone', 'href' => '/appzone', 'icon' => 'appzone'],
@@ -210,6 +216,7 @@ if ($navigation !== null) {
                     <?= $navRow('/assistant', 'Assistant', 'robot', null, null, $isActive('/assistant')) ?>
                     <?= $navRow('/messenger', 'Messenger', 'mail-new', null, null, $isActive('/messenger')) ?>
                     <?= $navRow('/calendar', 'Calander', 'calendar', null, null, $isActive('/calendar')) ?>
+                    <?= $navRow('/contacts', 'Contacts', 'contacts', null, null, $isActive('/contacts')) ?>
                     <?= $navRow('/apps', 'Apps', 'apps', null, null, $isActive('/apps') || $currentPath === '/appzone') ?>
                     <?= $navRow('/storage', 'Storage', 'storage', null, null, $isActive('/storage')) ?>
                     <?= $item('team') ?>
