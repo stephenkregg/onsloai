@@ -218,6 +218,7 @@ if ($navigation !== null) {
                         <?= $navRow('/admin', 'Admin', 'lock', null, null, $isActive('/admin')) ?>
                     <?php endif; ?>
                     <div class="sidebar-icon-links">
+                        <a class="sidebar-icon-link<?= $isActive('/account') ? ' active' : '' ?>" href="/account" title="Account" aria-label="Account"<?= $isActive('/account') ? ' aria-current="page"' : '' ?>><?= $icon('user') ?></a>
                         <a class="sidebar-icon-link<?= $isActive('/help') ? ' active' : '' ?>" href="/help" title="Help" aria-label="Help"<?= $isActive('/help') ? ' aria-current="page"' : '' ?>><?= $icon('help') ?></a>
                         <a class="sidebar-icon-link<?= $isActive('/settings') ? ' active' : '' ?>" href="/settings" title="Settings" aria-label="Settings"<?= $isActive('/settings') ? ' aria-current="page"' : '' ?>><?= $icon('gear') ?></a>
                     </div>
