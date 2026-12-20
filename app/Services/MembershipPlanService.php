@@ -46,7 +46,41 @@ final class MembershipPlanService
             )->fetchAll(PDO::FETCH_ASSOC);
         }
 
-        return array_map(fn (array $row): array => $this->normalize($row), $rows);
+        $bestValue = $this->bestValueKey();
+
+        return array_map(fn (array $row): array => $this->normalize($row) + ['best_value' => (string) $row['plan_key'] === $bestValue], $rows);
+    }
+
+    /** The one plan marked "Best Value" (Admin → Settings → Plans), or null. Stored as a single setting, so there can only ever be one. */
+    public function bestValueKey(): ?string
+    {
+        try {
+            $statement = $this->pdo->prepare('SELECT value_text FROM platform_settings WHERE setting_key = :key');
+            $statement->execute(['key' => 'best_value_plan']);
+            $value = $statement->fetchColumn();
+
+            return is_string($value) && $value !== '' ? $value : null;
+        } catch (\PDOException) {
+            return null;
+        }
+    }
+
+    /** Marks $planKey as Best Value (moving it from any other plan), or clears it with null. */
+    public function setBestValue(?string $planKey): void
+    {
+        if ($planKey !== null) {
+            if ($planKey === 'admin') {
+                throw new \InvalidArgumentException('The Admin plan can\'t be Best Value.');
+            }
+            $this->get($planKey);
+        }
+        $now = gmdate('Y-m-d H:i:s');
+        $update = $this->pdo->prepare('UPDATE platform_settings SET value_text = :value, updated_at = :now WHERE setting_key = :key');
+        $update->execute(['value' => $planKey ?? '', 'now' => $now, 'key' => 'best_value_plan']);
+        if ($update->rowCount() === 0) {
+            $this->pdo->prepare('INSERT INTO platform_settings (setting_key, value_text, updated_at) VALUES (:key, :value, :now)')
+                ->execute(['key' => 'best_value_plan', 'value' => $planKey ?? '', 'now' => $now]);
+        }
     }
 
     /** @return array<string, mixed> */
@@ -218,6 +252,9 @@ final class MembershipPlanService
             throw new \InvalidArgumentException($plan['display_name'] . ' has ' . $members . ' member(s). Untick Available to stop new sign-ups; it can be deleted once nobody is on it.');
         }
         $this->pdo->prepare('DELETE FROM membership_plans WHERE plan_key = :plan_key')->execute(['plan_key' => $planKey]);
+        if ($this->bestValueKey() === $planKey) {
+            $this->setBestValue(null);
+        }
     }
 
     /** Kept for older callers and tests: price, storage, tokens, seats and availability only. */

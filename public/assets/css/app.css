@@ -1757,6 +1757,7 @@ html[data-theme="light"] .theme-toggle .theme-icon-moon { display: block; }
 .plan-create > summary, .plan-editor-head + details > summary { list-style: none; cursor: pointer; width: fit-content; }
 .plan-create > summary::-webkit-details-marker, .plan-editor-head + details > summary::-webkit-details-marker { display: none; }
 .admin-panel.plan-panel { display: block; }
+.plan-editor h3 { margin: 8px 0 0; font-size: 17px; }
 .plan-editor { margin-top: 16px; display: grid; gap: 16px; }
 .plan-editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 18px; }
 .plan-editor-grid label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -1790,10 +1791,16 @@ html[data-theme="light"] .theme-toggle .theme-icon-moon { display: block; }
 .usage-blocked .storage-alert-icon { margin: 0 auto; }
 .usage-blocked .storage-alert-actions { justify-content: center; }
 .plan-table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; }
-.plan-table th { white-space: nowrap; text-align: left; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.plan-table th { text-align: left; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .plan-table td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .plan-table tr.is-editing td { background: var(--blue-light); }
-.plan-table-description { color: var(--muted); max-width: 320px; }
+.plan-table td:first-child { white-space: nowrap; }
+.plan-table-wrap { overflow-x: auto; }
+.plan-member-count { display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 12px; color: var(--muted); }
+.plan-member-count .nav-icon { width: 14px; height: 14px; }
+.plan-table th { overflow-wrap: normal; word-break: keep-all; hyphens: none; }
+.plan-table th, .plan-table td { padding-left: 8px; padding-right: 8px; }
+.plan-table-description { color: var(--muted); min-width: 150px; max-width: 260px; }
 .plan-table-actions { white-space: nowrap; text-align: right; }
 .plan-table-actions form { display: inline; }
 .plan-table-actions .icon-button { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; vertical-align: middle; }
@@ -1809,6 +1816,9 @@ html[data-theme="light"] .theme-toggle .theme-icon-moon { display: block; }
     .plan-table td { border: 0; padding: 4px 6px; }
     .plan-table-description { grid-column: 1 / -1; }
 }
+.billing-plan-card.is-best-value { position: relative; border: 2px solid #ea7a1a; box-shadow: 0 6px 20px rgba(234, 122, 26, .18); }
+.best-value-badge { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 3px 10px 3px 7px; border-radius: 999px; background: #ea7a1a; color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+.best-value-badge .nav-icon { width: 14px; height: 14px; }
 .settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .pin-input { width: 72px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; text-align: center; letter-spacing: .25em; }
 body.offline-page { min-height: 100vh; display: grid; place-items: center; margin: 0; background: #f6f7f9; }

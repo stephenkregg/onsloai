@@ -147,6 +147,7 @@ assertTrue(
         '036_account_security.php',
         '037_permissions_and_team_roles.php',
         '038_usage_limits.php',
+        '039_addon_packs.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -1388,6 +1389,13 @@ $billingRequester = static function (
                     ], JSON_THROW_ON_ERROR),
                 ];
             }
+            if (isset($parameters['metadata']['addon_purchase_id'])) {
+                return [
+                    'status' => 200,
+                    'body' => json_encode(['id' => 'cs_addon_fixture_' . substr($parameters['metadata']['addon_purchase_id'], 0, 8),
+                        'url' => 'https://checkout.stripe.com/c/pay_addon_fixture', 'expires_at' => time() + 3600], JSON_THROW_ON_ERROR),
+                ];
+            }
             if (($parameters['metadata']['plan_key'] ?? 'pro') !== 'pro') {
                 return [
                     'status' => 200,
@@ -2102,6 +2110,118 @@ try {
 }
 assertTrue($busyDeleteRefused && $builtinDeleteRefused && $copyGone,
     'Plans with members and built-in plans must not be deletable; an empty plan can be deleted.');
+
+// ---------- Team Member Seat Packs and AI Credit Packs ----------
+$addons = new App\Services\AddonPackService($pdo);
+$seatPackRows = array_map(static fn (array $p): array => [$p['quantity'], $p['price_cents'], $p['yearly_price_cents']], $addons->packs('seats'));
+$fiveSeatPackId = $addons->packs('seats')[0]['id'];
+assertTrue(
+    $seatPackRows === [[5, 4999, 49999], [10, 8999, 89999], [25, 19999, 184999], [50, 35999, 329999], [100, 54999, 522900]],
+    'The default Team Member Seat Packs must match the requested seats and prices.'
+);
+assertTrue(
+    count($addons->packs('ai_credits')) === 4 && $addons->packs('ai_credits')[0]['yearly_price_cents'] === App\Services\AddonPackService::yearlyFor(1999)
+        && App\Services\AddonPackService::yearlyFor(1000) === 10800,
+    'Default AI Credit Packs must exist, with yearly prices at 12 months less 10%.'
+);
+$newPackId = $addons->create('seats', 3, 2999, null, false);
+$addons->save($newPackId, 4, 3999, null, true);
+$newPack = $addons->get($newPackId);
+assertTrue($newPack['quantity'] === 4 && $newPack['yearly_price_cents'] === App\Services\AddonPackService::yearlyFor(3999) && $newPack['enabled'],
+    'Admins must be able to create and edit packs; an empty yearly price fills in at 10% off.');
+$addons->setAvailable($newPackId, false);
+assertTrue(!in_array($newPackId, array_column($addons->packs('seats', true), 'id'), true), 'Hidden packs must not be offered to members.');
+$packRejected = false;
+try {
+    $addons->create('seats', 0, 999, null, true);
+} catch (InvalidArgumentException) {
+    $packRejected = true;
+}
+assertTrue($packRejected, 'Packs without seats or with a price under $1 must be rejected.');
+
+$seatPackId = $fiveSeatPackId;
+$seatsBefore = (new TeamService($pdo))->seatLimit($planShopper['id']);
+$billingRequests = [];
+$addonCheckout = $billing->createAddonCheckoutSession($planShopper['id'], $planShopper['email'], 'Plan Shopper', $seatPackId, 'year');
+$addonRequest = end($billingRequests);
+$addonPurchaseId = $addonRequest['parameters']['metadata']['addon_purchase_id'];
+assertTrue(
+    $addonCheckout === 'https://checkout.stripe.com/c/pay_addon_fixture'
+        && $addonRequest['parameters']['line_items'][0]['price_data']['unit_amount'] === 49999
+        && $addonRequest['parameters']['line_items'][0]['price_data']['recurring']['interval'] === 'year',
+    'A seat pack must be bought through Stripe at its yearly price.'
+);
+$sendAddonEvent = static function (array $event) use ($billing, $stripeCredentials): bool {
+    $payload = json_encode($event, JSON_THROW_ON_ERROR);
+    $stamp = time();
+
+    return $billing->processWebhook($payload, 't=' . $stamp . ',v1=' . hash_hmac('sha256', $stamp . '.' . $payload, $stripeCredentials['webhook_secret']));
+};
+$addonMeta = ['garwin_user_id' => (string) $planShopper['id'], 'addon_purchase_id' => $addonPurchaseId, 'addon_kind' => 'seats'];
+$sendAddonEvent(['id' => 'evt_addon_checkout_fixture', 'type' => 'checkout.session.completed', 'created' => time(), 'data' => ['object' => [
+    'id' => 'cs_addon_fixture_' . substr($addonPurchaseId, 0, 8), 'mode' => 'subscription', 'subscription' => 'sub_addon_fixture',
+    'customer' => 'cus_plan_builder_fixture', 'client_reference_id' => (string) $planShopper['id'], 'amount_total' => 49999,
+    'currency' => 'usd', 'metadata' => $addonMeta,
+]]]);
+$addonSubscription = ['id' => 'sub_addon_fixture', 'customer' => 'cus_plan_builder_fixture', 'status' => 'active',
+    'current_period_end' => time() + 365 * 86400, 'metadata' => $addonMeta,
+    'items' => ['data' => [['price' => ['unit_amount' => 49999, 'recurring' => ['interval' => 'year']]]]]];
+$sendAddonEvent(['id' => 'evt_addon_active_fixture', 'type' => 'customer.subscription.updated', 'created' => time() + 1, 'data' => ['object' => $addonSubscription]]);
+assertTrue((new TeamService($pdo))->seatLimit($planShopper['id']) === $seatsBefore + 5, 'An active seat pack must add its seats to the Host\'s seat limit.');
+$tamperedRejected = false;
+try {
+    $tampered = $addonSubscription;
+    $tampered['items']['data'][0]['price']['unit_amount'] = 100;
+    $sendAddonEvent(['id' => 'evt_addon_tampered_fixture', 'type' => 'customer.subscription.updated', 'created' => time() + 2, 'data' => ['object' => $tampered]]);
+} catch (RuntimeException) {
+    $tamperedRejected = true;
+}
+assertTrue($tamperedRejected, 'A pack subscription at a different price than it was bought at must be rejected.');
+$sendAddonEvent(['id' => 'evt_addon_deleted_fixture', 'type' => 'customer.subscription.deleted', 'created' => time() + 3, 'data' => ['object' => $addonSubscription]]);
+assertTrue((new TeamService($pdo))->seatLimit($planShopper['id']) === $seatsBefore, 'When a seat pack ends, its seats must be removed.');
+
+$freeShopper = $teamTestUser('credits.shopper@example.com', 'Credit', 'Shopper');
+$pdo->prepare('UPDATE memberships SET stripe_customer_id = :customer WHERE user_id = :id')->execute(['customer' => 'cus_credit_fixture', 'id' => $freeShopper['id']]);
+$seatPackForFreeRefused = false;
+try {
+    $billing->createAddonCheckoutSession($freeShopper['id'], $freeShopper['email'], 'Credit Shopper', $seatPackId, 'month');
+} catch (RuntimeException) {
+    $seatPackForFreeRefused = true;
+}
+assertTrue($seatPackForFreeRefused, 'Seat packs must need a paid Host plan.');
+$pdo->prepare(
+    'INSERT INTO ai_budgets (user_id, budget_cents, spent_cents, period_starts_at, created_at, updated_at, budget_tokens, spent_tokens, purchased_tokens)
+     VALUES (:user_id, 0, 0, :period, :now, :now, 1000, 1000, 0)'
+)->execute(['user_id' => $freeShopper['id'], 'period' => gmdate('Y-m-01 00:00:00'), 'now' => gmdate('Y-m-d H:i:s')]);
+$creditPack = $addons->packs('ai_credits')[0];
+$billingRequests = [];
+$billing->createAddonCheckoutSession($freeShopper['id'], $freeShopper['email'], 'Credit Shopper', $creditPack['id'], 'month');
+$creditPurchaseId = end($billingRequests)['parameters']['metadata']['addon_purchase_id'];
+$creditMeta = ['garwin_user_id' => (string) $freeShopper['id'], 'addon_purchase_id' => $creditPurchaseId, 'addon_kind' => 'ai_credits'];
+assertTrue((new App\Services\UsageLimitService($pdo))->isBlocked(['id' => $freeShopper['id'], 'is_admin' => false], 'assistant'),
+    'A member with every token used must be blocked from the Assistant before buying credits.');
+$sendAddonEvent(['id' => 'evt_credit_active_fixture', 'type' => 'customer.subscription.created', 'created' => time(), 'data' => ['object' => [
+    'id' => 'sub_credit_fixture', 'customer' => 'cus_credit_fixture', 'status' => 'active', 'current_period_end' => time() + 30 * 86400,
+    'metadata' => $creditMeta, 'items' => ['data' => [['price' => ['unit_amount' => $creditPack['price_cents'], 'recurring' => ['interval' => 'month']]]]],
+]]]);
+$creditBudget = new App\Services\AiBudgetService($pdo);
+assertTrue(
+    $creditBudget->status($freeShopper['id'])['budget_tokens'] === 1000 + $creditPack['quantity']
+        && !(new App\Services\UsageLimitService($pdo))->isBlocked(['id' => $freeShopper['id'], 'is_admin' => false], 'assistant')
+        && is_string($creditBudget->reserve($freeShopper['id'], 500)),
+    'An active AI Credit Pack must add its tokens every month and unblock the Assistant.'
+);
+$planBuilder->setBestValue('pro');
+$planBuilder->setBestValue($standardKey);
+$bestValuePlans = array_values(array_filter($planBuilder->all(), static fn (array $plan): bool => $plan['best_value']));
+assertTrue(count($bestValuePlans) === 1 && $bestValuePlans[0]['plan_key'] === $standardKey,
+    'Only one plan can be Best Value; marking another moves it.');
+$bestCopy = $planBuilder->duplicate($standardKey);
+$planBuilder->setBestValue($bestCopy);
+$planBuilder->delete($bestCopy);
+$planBuilder->setBestValue(null);
+assertTrue($planBuilder->bestValueKey() === null && array_filter(array_column($planBuilder->all(), 'best_value')) === [],
+    'Deleting the Best Value plan or clearing the mark must leave no plan marked.');
 
 $pendingCancellationEvent = $subscriptionEvent;
 $pendingCancellationEvent['id'] = 'evt_subscription_cancel_pending_fixture';

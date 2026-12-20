@@ -102,25 +102,13 @@
     </div>
 </section>
 
-<section class="admin-panel" id="ai-token-packages">
-    <div>
-        <p class="eyebrow">ONE-TIME PURCHASE</p>
-        <h2>Buy additional AI tokens</h2>
-        <p>Choose a token package. Your payment is processed securely by Stripe.</p>
-    </div>
-    <div class="admin-summary-grid billing-plans">
-        <?php foreach ($tokenPackages as $package): ?>
-            <article class="admin-summary-card billing-plan-card">
-                <span class="detail-label"><?= e($package['label']) ?></span>
-                <strong>$<?= e(number_format($package['price_cents'] / 100, 2)) ?></strong>
-                <form method="post" action="/billing/ai-tokens/checkout">
-                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                    <input type="hidden" name="package_key" value="<?= e($package['package_key']) ?>">
-                    <button class="button" type="submit">Purchase tokens</button>
-                </form>
-            </article>
-        <?php endforeach; ?>
-    </div>
-</section>
+<?php
+$packKind = App\Services\AddonPackService::AI_CREDITS;
+$packs = $aiCreditPacks;
+$packSubscriptions = $aiCreditSubscriptions;
+$packAllowed = true;
+$packBlockedMessage = '';
+require __DIR__ . '/pack-cards.php';
+?>
 
 <p class="field-hint">Payments are handled by Stripe. Card details are never stored by ONSLO AI. Membership access is updated only after a verified Stripe webhook.</p>

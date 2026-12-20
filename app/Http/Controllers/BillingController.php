@@ -45,6 +45,8 @@ final class BillingController
                 && in_array($membership['status'], ['active', 'trialing', 'past_due'], true),
             'tokenStatus' => $tokenStatus,
             'tokenPackages' => AiTokenPackageService::all(),
+            'aiCreditPacks' => (new \App\Services\AddonPackService($pdo))->packs(\App\Services\AddonPackService::AI_CREDITS, true),
+            'aiCreditSubscriptions' => (new \App\Services\AddonPackService($pdo))->subscriptionsForUser((int) $user['id'], \App\Services\AddonPackService::AI_CREDITS),
             'storagePackages' => StoragePackageService::all(),
             'storageAddons' => (new StoragePackageService($pdo))->subscriptionsForUser((int) $user['id']),
             'storageQuotaBytes' => (int) $storageQuota->fetchColumn(),
@@ -103,8 +105,39 @@ final class BillingController
             'hasActiveSubscription' => $membership['stripe_subscription_id'] !== null
                 && in_array($membership['status'], ['active', 'trialing', 'past_due'], true),
             'usage' => (new \App\Services\UsageLimitService($pdo))->status((int) $user['id']),
+            'seatPacks' => (new \App\Services\AddonPackService($pdo))->packs(\App\Services\AddonPackService::SEATS, true),
+            'seatSubscriptions' => (new \App\Services\AddonPackService($pdo))->subscriptionsForUser((int) $user['id'], \App\Services\AddonPackService::SEATS),
+            'aiCreditPacks' => (new \App\Services\AddonPackService($pdo))->packs(\App\Services\AddonPackService::AI_CREDITS, true),
+            'aiCreditSubscriptions' => (new \App\Services\AddonPackService($pdo))->subscriptionsForUser((int) $user['id'], \App\Services\AddonPackService::AI_CREDITS),
+            'isPaidHost' => (new \App\Services\TeamService($pdo))->isPaidHost((int) $user['id']),
+            'checkoutState' => is_string($_GET['checkout'] ?? null) ? $_GET['checkout'] : '',
             'flashMessage' => take_flash_message(),
         ]);
+    }
+
+    /** Subscribe to a Team Member Seat Pack or AI Credit Pack. */
+    public function buyPack(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $packId = filter_var($_POST['pack_id'] ?? null, FILTER_VALIDATE_INT);
+        try {
+            if ($packId === false || $packId === null) {
+                throw new RuntimeException('Choose a pack.');
+            }
+            redirect($this->billingService(app_db())->createAddonCheckoutSession(
+                (int) $user['id'],
+                (string) $user['email'],
+                (string) ($user['first_name'] . ' ' . $user['last_name']),
+                (int) $packId,
+                ($_POST['period'] ?? '') === 'year' ? 'year' : 'month'
+            ));
+        } catch (RuntimeException | \InvalidArgumentException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/upgrade');
     }
 
     public function changePlan(): void

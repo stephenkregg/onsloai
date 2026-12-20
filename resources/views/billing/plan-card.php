@@ -3,7 +3,8 @@
 $money = static fn (int $cents): string => '$' . number_format($cents / 100, 2);
 ?>
 <?php $isCurrent = $membership['plan_key'] === $plan['plan_key']; $isPaidPlan = App\Services\MembershipPlanService::isPaid($plan); ?>
-<article class="admin-summary-card billing-plan-card">
+<article class="admin-summary-card billing-plan-card<?= !empty($plan['best_value']) ? ' is-best-value' : '' ?>">
+    <?php if (!empty($plan['best_value'])): ?><span class="best-value-badge"><?= icon_svg('check') ?> Best Value</span><?php endif; ?>
     <span class="detail-label"><?= e($plan['display_name']) ?></span>
     <strong><?= $isPaidPlan ? e($money($plan['price_cents'])) . ' / month' : 'Free' ?></strong>
     <?php if ($isPaidPlan && $plan['yearly_price_cents'] !== null): ?>
@@ -17,7 +18,7 @@ $money = static fn (int $cents): string => '$' . number_format($cents / 100, 2);
         <li><?= $plan['free_app_downloads'] ? 'Free app downloads' : 'No free app downloads' ?></li>
         <li><?= $plan['paid_app_downloads'] ? 'Paid app downloads' : 'No paid app downloads' ?></li>
         <li><?= e(App\Services\MembershipPlanService::SUPPORT_LEVELS[$plan['support_level']] ?? 'Limited Customer Support') ?></li>
-        <li><?= $plan['team_messaging'] ? 'Messaging between Host &amp; Team Members' : 'No Host &amp; Team messaging' ?></li>
+        <li><?= $plan['team_messaging'] ? 'Messaging available between Host &amp; Team Members' : 'No Host &amp; Team messaging' ?></li>
     </ul>
     <?php if ($isCurrent): ?>
         <span class="provider-badge verified">Current plan</span>

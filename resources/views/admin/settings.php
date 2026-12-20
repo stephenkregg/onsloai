@@ -36,15 +36,16 @@
         </div>
         <p class="field-hint">Available plans show on members' Billing and Upgrade pages and are bought through Stripe. Saving a plan updates storage and tokens for everyone on it; price changes apply to new checkouts.</p>
 
+        <div class="plan-table-wrap">
         <table class="plan-table">
             <thead>
-                <tr><th>Title</th><th>Description</th><th>Monthly Price</th><th>Yearly Price</th><th>Available</th><th><span class="visually-hidden">Actions</span></th></tr>
+                <tr><th>Title</th><th>Description</th><th>Monthly Price</th><th>Yearly Price</th><th>Available</th><th>Best Value</th><th><span class="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody>
                 <?php foreach ($membershipPlans as $plan): ?>
                     <?php $isPaidPlan = App\Services\MembershipPlanService::isPaid($plan); $members = (int) ($planMemberCounts[$plan['plan_key']] ?? 0); ?>
                     <tr class="<?= $editPlanKey === $plan['plan_key'] ? 'is-editing' : '' ?>">
-                        <td><strong><?= e($plan['display_name']) ?></strong><br><span class="field-hint"><?= e((string) $members) ?> member<?= $members === 1 ? '' : 's' ?></span></td>
+                        <td><strong><?= e($plan['display_name']) ?></strong><br><span class="plan-member-count" title="<?= e((string) $members) ?> member<?= $members === 1 ? '' : 's' ?> on this plan"><?= icon_svg('users') ?><span class="visually-hidden">Members: </span><?= e((string) $members) ?></span></td>
                         <td class="plan-table-description"><?= e($plan['description']) ?></td>
                         <td><?= $isPaidPlan ? e($money($plan['price_cents'])) : 'Free' ?></td>
                         <td><?= $isPaidPlan ? e($money($plan['yearly_price_cents'])) : '—' ?></td>
@@ -54,6 +55,14 @@
                                 <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
                                 <input type="hidden" name="enabled" value="<?= $plan['enabled'] ? '0' : '1' ?>">
                                 <input type="checkbox" aria-label="<?= e($plan['display_name']) ?> available" <?= $plan['enabled'] ? 'checked' : '' ?> <?= $plan['plan_key'] === 'free' ? 'disabled title="New members always join this plan"' : 'data-submit-on-change data-revert-on-cancel' ?>>
+                            </form>
+                        </td>
+                        <td>
+                            <form method="post" action="/admin/membership-plans/best-value" data-pin data-confirm="<?= $plan['best_value'] ? 'Remove the Best Value mark from ' . e($plan['display_name']) . '?' : 'Mark ' . e($plan['display_name']) . ' as Best Value? Only one plan can have it.' ?>">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                                <input type="hidden" name="best_value" value="<?= $plan['best_value'] ? '0' : '1' ?>">
+                                <input type="checkbox" aria-label="<?= e($plan['display_name']) ?> is Best Value" <?= $plan['best_value'] ? 'checked' : '' ?> data-submit-on-change data-revert-on-cancel>
                             </form>
                         </td>
                         <td class="plan-table-actions">
@@ -77,6 +86,7 @@
                 <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
     </section>
 
     <?php if ($editPlanKey === 'new' || $editing !== null): ?>
@@ -88,6 +98,9 @@
             <?php $planForm = $editing; require __DIR__ . '/plan-form.php'; ?>
         </section>
     <?php endif; ?>
+    <span id="packs"></span>
+    <?php $sectionKind = App\Services\AddonPackService::SEATS; $sectionPacks = $seatPacks; require __DIR__ . '/pack-section.php'; ?>
+    <?php $sectionKind = App\Services\AddonPackService::AI_CREDITS; $sectionPacks = $aiCreditPacks; require __DIR__ . '/pack-section.php'; ?>
 <?php elseif ($tab === 'demo-users'): ?>
     <div class="demo-tools-grid">
         <section class="admin-panel demo-tool">

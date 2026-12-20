@@ -27,7 +27,8 @@ final class TeamService
             throw new RuntimeException('Membership plan records are incomplete.');
         }
 
-        return max(0, (int) $seats);
+        // Plan seats plus any active Team Member Seat Packs.
+        return max(0, (int) $seats) + (new AddonPackService($this->pdo))->activeQuantity($userId, AddonPackService::SEATS);
     }
 
     public function isPaidHost(int $userId): bool

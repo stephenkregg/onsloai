@@ -55,7 +55,6 @@ $yesNo = static function (string $name, bool $value) use ($fid): string {
         </label>
         <label><span>Free App Downloads</span><?= $yesNo('free_app_downloads', (bool) $p['free_app_downloads']) ?></label>
         <label><span>Paid App Downloads</span><?= $yesNo('paid_app_downloads', (bool) $p['paid_app_downloads']) ?></label>
-        <label><span>Messaging between Host &amp; Team Members</span><?= $yesNo('team_messaging', (bool) $p['team_messaging']) ?></label>
 
         <fieldset class="plan-field-wide">
             <legend>Support</legend>
@@ -63,6 +62,10 @@ $yesNo = static function (string $name, bool $value) use ($fid): string {
                 <label class="confirm-label"><input type="radio" name="support_level" value="<?= e($level) ?>" <?= $p['support_level'] === $level ? 'checked' : '' ?>> <?= e($label) ?></label>
             <?php endforeach; ?>
         </fieldset>
+
+        <label class="confirm-label plan-field-wide">
+            <input type="checkbox" name="team_messaging" value="1" <?= $p['team_messaging'] ? 'checked' : '' ?>> Messaging available between Host &amp; Team Members
+        </label>
 
         <label class="confirm-label plan-field-wide">
             <?php if ($isDefaultFree): ?>

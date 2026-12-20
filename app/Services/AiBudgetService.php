@@ -36,7 +36,7 @@ final class AiBudgetService
             throw new RuntimeException('AI token credits are unavailable for this account.');
         }
 
-        $budgetTokens = max(0, (int) $row['budget_tokens']);
+        $budgetTokens = max(0, (int) $row['budget_tokens']) + $this->creditPackTokens($userId);
         $spentTokens = max(0, (int) $row['spent_tokens']);
         $monthlyAvailable = max(0, $budgetTokens - $spentTokens);
         $purchasedTokens = max(0, (int) $row['purchased_tokens']);
@@ -79,7 +79,8 @@ final class AiBudgetService
                 throw new RuntimeException('AI token credits are unavailable for this account.');
             }
 
-            $budgetTokens = max(0, (int) $row['budget_tokens']);
+            $creditPackTokens = $this->creditPackTokens($userId);
+            $budgetTokens = max(0, (int) $row['budget_tokens']) + $creditPackTokens;
             $spentTokens = max(0, (int) $row['spent_tokens']);
             $purchasedTokens = max(0, (int) $row['purchased_tokens']);
             $monthlyTokens = min($amountTokens, max(0, $budgetTokens - $spentTokens));
@@ -96,7 +97,7 @@ final class AiBudgetService
                      purchased_tokens = purchased_tokens - :purchased_tokens,
                      updated_at = :updated_at
                  WHERE user_id = :user_id
-                   AND budget_tokens >= spent_tokens + :required_monthly_tokens
+                   AND budget_tokens + :credit_pack_tokens >= spent_tokens + :required_monthly_tokens
                    AND purchased_tokens >= :required_purchased_tokens'
             );
             $update->execute([
@@ -104,6 +105,7 @@ final class AiBudgetService
                 'purchased_tokens' => $purchasedReservation,
                 'updated_at' => gmdate('Y-m-d H:i:s'),
                 'user_id' => $userId,
+                'credit_pack_tokens' => $creditPackTokens,
                 'required_monthly_tokens' => $monthlyTokens,
                 'required_purchased_tokens' => $purchasedReservation,
             ]);
@@ -201,7 +203,7 @@ final class AiBudgetService
             $currentPurchased = max(0, (int) $budget['purchased_tokens']);
             $baseSpent = max(0, $currentSpent - $reservedMonthly);
             $basePurchased = $currentPurchased + $reservedPurchased - $usedPurchased;
-            $extraMonthly = min($extraTokens, max(0, (int) $budget['budget_tokens'] - $baseSpent - $usedMonthly));
+            $extraMonthly = min($extraTokens, max(0, (int) $budget['budget_tokens'] + $this->creditPackTokens($userId) - $baseSpent - $usedMonthly));
             $extraPurchased = min(max(0, $extraTokens - $extraMonthly), $basePurchased);
             $uncoveredTokens = max(0, $extraTokens - $extraMonthly - $extraPurchased);
             $spentTokens = $baseSpent + $usedMonthly + $extraMonthly + $uncoveredTokens;
@@ -305,5 +307,11 @@ final class AiBudgetService
         if ($statement->rowCount() !== 1) {
             throw new RuntimeException('The AI token reservation is no longer available.');
         }
+    }
+
+    /** Extra monthly tokens from active AI Credit Packs (Admin → Settings → Plans). */
+    private function creditPackTokens(int $userId): int
+    {
+        return (new AddonPackService($this->pdo))->activeQuantity($userId, AddonPackService::AI_CREDITS);
     }
 }

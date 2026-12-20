@@ -527,7 +527,10 @@ if ($navigation !== null) {
                 default => 'You\'ve used ' . $alertPercent . '% of your ' . $alertThing,
             };
             $storageWarnText = match (true) {
-                $usageAlert['level'] >= 100 => ($isStorageAlert ? 'Storage' : 'The Assistant') . ' is blocked until you upgrade. If you don\'t upgrade within 30 days, your account is marked for deletion.',
+                $usageAlert['level'] >= 100 => ($isStorageAlert
+                    ? 'Storage is blocked until you upgrade or add storage.'
+                    : 'You\'ve run out of Assistant tokens. Upgrade your Membership Plan or add an AI Credit Pack to keep using the Assistant.')
+                    . ' If you don\'t within 30 days, your account is marked for deletion.',
                 $usageAlert['level'] >= 98 => 'You are about to run out. You may start losing files or access to your account. Upgrade now to keep everything.',
                 $usageAlert['level'] >= 90 => 'You\'re running low. At 100% ' . ($isStorageAlert ? 'Storage' : 'the Assistant') . ' is blocked until you upgrade.',
                 default => 'You\'re using most of your ' . $alertThing . '. Upgrade your plan for more room.',
@@ -539,9 +542,14 @@ if ($navigation !== null) {
                 <div class="storage-alert-meter" aria-hidden="true"><progress max="100" value="<?= min(100, $alertPercent) ?>"></progress><span><?= min(100, $alertPercent) ?>%</span></div>
                 <p><?= e($storageWarnText) ?></p>
                 <div class="storage-alert-actions">
-                    <a class="button storage-alert-buy" href="/upgrade">Upgrade</a>
-                    <button class="button button-secondary" type="button" data-storage-alert-close>Not now</button>
+                    <a class="button storage-alert-buy" href="/upgrade">Upgrade Plan</a>
+                    <?php if ($isStorageAlert): ?>
+                        <a class="button button-secondary" href="/billing#storage-packages">Add storage</a>
+                    <?php else: ?>
+                        <a class="button button-secondary" href="/upgrade#ai-credit-packs">Buy AI Credits</a>
+                    <?php endif; ?>
                 </div>
+                <button class="text-link link-button" type="button" data-storage-alert-close>Not now</button>
             </dialog>
         <?php endif; ?>
     </div>

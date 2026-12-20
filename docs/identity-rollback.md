@@ -103,3 +103,19 @@ ALTER TABLE users DROP COLUMN deletion_flagged_at;
 ALTER TABLE users DROP COLUMN usage_blocked_since;
 DELETE FROM schema_migrations WHERE migration = '038_usage_limits.php';
 ```
+
+## Team Member Seat Packs and AI Credit Packs (`039_addon_packs.php`)
+
+New tables: `addon_packs` (managed in Admin → Settings → Plans; seeded with the five seat packs and four AI Credit
+Packs) and `addon_subscriptions` (each member's Stripe pack subscriptions, keeping the quantity and price they bought at).
+Seat packs add to `TeamService::seatLimit()`; AI Credit Packs add tokens to the monthly Assistant budget in `AiBudgetService`.
+The old one-time token packs are no longer offered on the Billing page, but tokens already bought still work.
+
+Before rolling back, cancel active pack subscriptions in Stripe (old code would ignore them, so members would keep paying
+without getting the seats or tokens). Then rolling back the code is enough. To remove the schema (back up first):
+
+```sql
+DROP TABLE addon_subscriptions;
+DROP TABLE addon_packs;
+DELETE FROM schema_migrations WHERE migration = '039_addon_packs.php';
+```

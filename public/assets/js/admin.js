@@ -301,12 +301,13 @@ document.querySelectorAll('[data-plan-form]').forEach(function (form) {
         if (monthly) { monthly.required = !free; }
     };
     form.querySelectorAll('[data-plan-free]').forEach(function (radio) { radio.addEventListener('change', sync); });
-    sync();
+    if (form.querySelector('[data-plan-free]')) { sync(); }
     if (monthly && yearly) {
-        var autoFilled = yearly.value === '' || Math.abs(parseFloat(yearly.value) - parseFloat(monthly.value || '0') * 12) < 0.005;
+        var factor = parseFloat(monthly.getAttribute('data-yearly-discount') || '1');
+        var autoFilled = yearly.value === '' || Math.abs(parseFloat(yearly.value) - parseFloat(monthly.value || '0') * 12 * factor) < 0.005;
         monthly.addEventListener('input', function () {
             var value = parseFloat(monthly.value);
-            if (autoFilled && !isNaN(value)) { yearly.value = (value * 12).toFixed(2); }
+            if (autoFilled && !isNaN(value)) { yearly.value = (value * 12 * factor).toFixed(2); }
         });
         yearly.addEventListener('input', function () { autoFilled = yearly.value === ''; });
     }
