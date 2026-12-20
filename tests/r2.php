@@ -155,6 +155,18 @@ try {
     $again = $mover->moveFromOldBucket(20);
     assertTrue($again['done'] && $again['copied'] === 0 && $mover->moveStatus()['verified'] === 3, 'Running the move again must not copy anything twice.');
 
+    // Fresh start: every drive gets its empty folders in the storage bucket, and space used is reset.
+    $pdo->exec('UPDATE storage_drives SET used_bytes = used_bytes + 12345');
+    $freshDrives = $mover->startFresh();
+    $someDrive = $pdo->query('SELECT storage_key, used_bytes, drive_number FROM storage_drives ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+    preg_match('/\AUCSD-([A-Za-z0-9]+)-(\d{3})\z/', (string) $someDrive['storage_key'], $keyParts);
+    assertTrue(
+        $freshDrives > 0 && $client->head('staging/drives/USD-' . $keyParts[1] . '/USD-' . $keyParts[1] . '-' . $keyParts[2] . '/Documents/') !== null
+            && (int) $someDrive['used_bytes'] === ((int) $someDrive['drive_number'] === 1 ? App\Services\StorageProvisioner::SYSTEM_FILES_BYTES : 0)
+            && $mover->freshStartAt() !== null,
+        'Start fresh must give every drive empty folders in R2 and reset space used.'
+    );
+
     // The live check passes every step against working buckets.
     $check = $mover->liveCheck();
     $failedSteps = array_filter($check, static fn (array $step): bool => !$step['ok']);

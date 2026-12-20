@@ -278,6 +278,44 @@ final class R2BucketService
         return $results;
     }
 
+    /**
+     * Fresh start: gives every drive its empty folders in the storage bucket (no old files are
+     * copied) and sets each member's space used back to the starting amount. Safe to run again.
+     */
+    public function startFresh(): int
+    {
+        if ($this->storage()->environment() === '') {
+            throw new RuntimeException('Set R2_ENV to staging or production first, so drives go to the right place.');
+        }
+        $drives = $this->pdo->query('SELECT id, storage_key FROM storage_drives ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+        $folders = $this->pdo->prepare('SELECT folder_name FROM storage_drive_folders WHERE drive_id = :drive_id');
+        foreach ($drives as $drive) {
+            $folders->execute(['drive_id' => $drive['id']]);
+            $names = array_values(array_filter(
+                $folders->fetchAll(PDO::FETCH_COLUMN),
+                static fn (string $name): bool => preg_match('/\A[A-Za-z0-9 _-]{1,64}\z/', $name) === 1
+            ));
+            $this->storage()->ensureDrive((string) $drive['storage_key'], $names);
+        }
+        $now = gmdate('Y-m-d H:i:s');
+        $this->pdo->prepare('UPDATE storage_drives SET used_bytes = CASE WHEN drive_number = 1 THEN :system ELSE 0 END, file_count = 0, counted_at = :counted, updated_at = :now')
+            ->execute(['system' => StorageProvisioner::SYSTEM_FILES_BYTES, 'counted' => $now, 'now' => $now]);
+        $this->pdo->prepare('UPDATE storage_accounts SET used_bytes = :system, updated_at = :now')
+            ->execute(['system' => StorageProvisioner::SYSTEM_FILES_BYTES, 'now' => $now]);
+        $this->saveSetting('r2_fresh_start', $now);
+
+        return count($drives);
+    }
+
+    public function freshStartAt(): ?string
+    {
+        try {
+            return $this->setting('r2_fresh_start');
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     /** Counts files per drive straight from the bucket and saves them for the admin page. */
     public function recount(): int
     {
