@@ -3157,3 +3157,12 @@ html body .sidebar .sidebar-brand img { height: 30px !important; max-width: 150p
 html body .sidebar .sidebar-head { min-height: 52px; align-items: center; }
 html body .sidebar .sidebar-head .sidebar-brand { display: flex; flex: 1 1 auto; width: auto; max-width: none; overflow: visible; }
 html body .sidebar .sidebar-brand img { width: auto !important; object-fit: contain; }
+
+/* Collapsed side menu: just the O */
+html body .sidebar .sidebar-brand img.logo-o { display: none; height: 30px !important; width: 30px !important; max-width: none !important; }
+html body .app-shell.sidebar-collapsed .sidebar-head { flex-direction: column; gap: 8px; }
+html body .app-shell.sidebar-collapsed .sidebar-head .sidebar-brand { display: flex !important; justify-content: center; flex: 0 0 auto; }
+html body .app-shell.sidebar-collapsed .sidebar-brand img.logo-for-dark, html body .app-shell.sidebar-collapsed .sidebar-brand img.logo-for-light { display: none !important; }
+html body .app-shell.sidebar-collapsed .sidebar-brand img.logo-o-for-light { display: block; }
+html[data-theme="dark"] body .app-shell.sidebar-collapsed .sidebar-brand img.logo-o-for-light { display: none; }
+html[data-theme="dark"] body .app-shell.sidebar-collapsed .sidebar-brand img.logo-o-for-dark { display: block; }
