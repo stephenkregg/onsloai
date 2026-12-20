@@ -311,6 +311,7 @@
         </div>
     </section>
 <?php elseif ($tab === 'updates'): ?>
+    <!-- Receive Claude test: this line arrived from a claude/ branch. -->
     <?php $info = $groupInfo; ?>
     <section class="admin-panel settings-group">
         <div>
