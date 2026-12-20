@@ -1368,6 +1368,12 @@ html[data-theme="dark"] .contact-edit > summary { color: #9fa2a8; }
 html[data-theme="dark"] .contact-delete { color: #ec8383 !important; }
 html[data-theme="dark"] .gd-refresh-button { background: #1a1a1a; color: #b4b7b6; text-decoration: none; box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15); }
 html[data-theme="dark"] .gd-refresh-button:hover { background: #1d2225; }
+html[data-theme="dark"] .term-unlocked { color: #84ebab; }
+html[data-theme="dark"] .term-locked { border: 1px dashed #373e47; }
+html[data-theme="dark"] .term-lock-icon { fill: none; stroke: currentColor; color: #ec8383; }
+html[data-theme="dark"] .term-locked p { color: var(--muted); }
+html[data-theme="dark"] .term-command { border: 1px solid #333842; background: #1a1a1a; color: var(--ink); }
+html[data-theme="dark"] .term-command:hover { border-color: #93c5fd; background: #172b45; }
 
 html[data-theme="dark"] {
     color-scheme: dark;

@@ -2947,4 +2947,5 @@ putenv('APP_DEBUG');
 
 require __DIR__ . '/r2.php';
 require __DIR__ . '/assistant.php';
+require __DIR__ . '/terminal.php';
 fwrite(STDOUT, "All foundation tests passed.\n");

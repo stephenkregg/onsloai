@@ -272,6 +272,8 @@ $router->post('/admin/r2/recount', [$admin, 'r2Recount']);
 $router->post('/admin/r2/failures/clear', [$admin, 'r2ClearFailures']);
 $router->post('/admin/terminal/run', [$admin, 'runTerminal']);
 $router->post('/admin/terminal/clear', [$admin, 'clearTerminal']);
+$router->post('/admin/terminal/unlock', [$admin, 'unlockTerminal']);
+$router->post('/admin/terminal/lock', [$admin, 'lockTerminal']);
 $router->post('/admin/pin', [$admin, 'setPin']);
 $router->get('/admin/settings', [$admin, 'settings']);
 $router->post('/admin/integrations/save', [$admin, 'saveIntegration']);

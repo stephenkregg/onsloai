@@ -3114,3 +3114,14 @@ button.my-apps-action { border: 0; background: transparent; cursor: pointer; pad
 .gd-refresh-button .nav-icon { width: 20px; height: 20px; transition: transform .4s; }
 .gd-refresh-button.is-spinning .nav-icon { transform: rotate(360deg); }
 @media (max-width: 1000px) { .gd-refresh-button { order: 2; } }
+
+/* Admin Terminal: lock screen and clickable commands */
+.term-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.term-unlocked { color: #15803d; font-size: 12px; font-weight: 600; }
+.term-locked { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 16px; border: 1px dashed #d1d5db; border-radius: 12px; text-align: center; }
+.term-lock-icon { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 1.8; color: #b91c1c; }
+.term-locked p { margin: 0; color: var(--muted); }
+.term-commands { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 6px; }
+.term-command { display: block; padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.term-command:hover { border-color: #93c5fd; background: #f8fbff; }
+.term-command code { font-weight: 700; }
