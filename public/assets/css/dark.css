@@ -1256,3 +1256,6 @@ html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::pl
 html[data-theme="dark"] input[type="file"] { background: transparent; border: 0; }
 html[data-theme="dark"] code { color: #f0a6ca; }
 html[data-theme="dark"] dialog { background: var(--surface); color: var(--ink); }
+html[data-theme="dark"] .sidebar-nav .nav-link[href="/admin"]:hover, html[data-theme="dark"] .sidebar-nav .nav-link[href="/admin"].active { background: #7f1d1d; color: #fff; }
+html[data-theme="dark"] .sidebar-nav .nav-link[href="/admin"]:hover svg, html[data-theme="dark"] .sidebar-nav .nav-link[href="/admin"]:hover .icon-tile,
+html[data-theme="dark"] .sidebar-nav .nav-link[href="/admin"].active svg, html[data-theme="dark"] .sidebar-nav .nav-link[href="/admin"].active .icon-tile { color: #fff; }
