@@ -36,6 +36,7 @@
         </div>
         <p class="field-hint">Available plans show on members' Billing and Upgrade pages and are bought through Stripe. Saving a plan updates storage and tokens for everyone on it; price changes apply to new checkouts.</p>
 
+        <div class="plan-table-wrap">
         <table class="plan-table">
             <thead>
                 <tr><th>Title</th><th>Description</th><th>Monthly Price</th><th>Yearly Price</th><th>Available</th><th>Best Value</th><th><span class="visually-hidden">Actions</span></th></tr>
@@ -85,6 +86,7 @@
                 <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
     </section>
 
     <?php if ($editPlanKey === 'new' || $editing !== null): ?>

@@ -1790,10 +1790,14 @@ html[data-theme="light"] .theme-toggle .theme-icon-moon { display: block; }
 .usage-blocked .storage-alert-icon { margin: 0 auto; }
 .usage-blocked .storage-alert-actions { justify-content: center; }
 .plan-table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; }
-.plan-table th { white-space: nowrap; text-align: left; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.plan-table th { text-align: left; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .plan-table td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .plan-table tr.is-editing td { background: var(--blue-light); }
-.plan-table-description { color: var(--muted); max-width: 320px; }
+.plan-table td:first-child { white-space: nowrap; }
+.plan-table-wrap { overflow-x: auto; }
+.plan-table th { overflow-wrap: normal; word-break: keep-all; hyphens: none; }
+.plan-table th, .plan-table td { padding-left: 8px; padding-right: 8px; }
+.plan-table-description { color: var(--muted); min-width: 150px; max-width: 260px; }
 .plan-table-actions { white-space: nowrap; text-align: right; }
 .plan-table-actions form { display: inline; }
 .plan-table-actions .icon-button { display: inline-grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; vertical-align: middle; }
