@@ -292,7 +292,7 @@
             }
             return {
                 label: dataset.label, data: dataset.data, borderColor: color, backgroundColor: withAlpha(color, root.dataset.theme === 'dark' ? 0.14 : 0.1),
-                fill: config.datasets.length === 1, tension: 0.35, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: color,
+                fill: config.datasets.length === 1, tension: 0.35, cubicInterpolationMode: 'monotone', borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: color,
             };
         });
         return {
@@ -349,5 +349,14 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.OnsloUI = { toast, confirm: confirmAction, setTheme: (theme) => setTheme(theme, document.querySelector('[data-theme-toggle]')?.dataset.csrf) };
+    /* Redraw one chart after its data-ui-chart JSON changed (e.g. a range switch). */
+    function redrawChart(canvas) {
+        loadChartLibrary().then((Chart) => {
+            const index = charts.findIndex((chart) => chart.canvas === canvas);
+            if (index >= 0) charts.splice(index, 1)[0].destroy();
+            charts.push(new Chart(canvas, chartOptions(JSON.parse(canvas.dataset.uiChart))));
+        }).catch(() => canvas.closest('.ui-chart')?.classList.add('is-error'));
+    }
+
+    window.OnsloUI = { toast, confirm: confirmAction, redrawChart, setTheme: (theme) => setTheme(theme, document.querySelector('[data-theme-toggle]')?.dataset.csrf) };
 })();

@@ -296,18 +296,20 @@
     </section>
 <?php elseif ($tab === 'website'): ?>
     <?php $info = $groupInfo; ?>
+    <section class="admin-panel health-panel system-overview" id="website-status" aria-label="Website and updates">
+        <?php $siteReturn = 'website'; require __DIR__ . '/partials/site-update.php'; ?>
+        <?php if (!$pinIsSet): ?>
+            <p class="field-hint">Update and Roll back ask for your Admin PIN. Create it on the <a href="/admin/settings?tab=security">Security</a> tab first.</p>
+        <?php endif; ?>
+    </section>
     <section class="admin-panel settings-group">
         <div>
-            <p class="eyebrow">WEBSITE</p>
-            <h2>Website status</h2>
+            <p class="eyebrow">WEBSITE DETAILS</p>
             <dl class="settings-list">
-                <dt>Status</dt><dd><span class="health-dot <?= $info['offline'] ? 'health-black' : 'health-dark-green' ?>"></span> <?= $info['offline'] ? 'Offline since ' . e((string) $info['offline_since']) . ' UTC' : 'Online' ?></dd>
-                <dt>Last updated</dt><dd><?= $info['last_update'] !== null ? e($info['last_update']['deployed_at']) . ' UTC · version <code>' . e($info['last_update']['commit']) . '</code>' : 'Not recorded yet' ?></dd>
-                <dt>Updates</dt><dd>From builder.onsloai.com: Update on the System Overview</dd>
                 <dt>Website address</dt><dd><?= e($info['app_url'] !== '' ? $info['app_url'] : 'APP_URL not set') ?></dd>
+                <dt>This site</dt><dd><?= $isBuilder ? 'builder.onsloai.com: Claude\'s changes arrive here first; Update copies them to www.onsloai.com' : 'The live site. Changes arrive from builder.onsloai.com when an admin presses Update there.' ?></dd>
                 <dt>Debug mode</dt><dd><?= $info['debug'] ? 'On (turn off before launch)' : 'Off' ?></dd>
             </dl>
-            <p><a class="button" href="/admin?section=overview#website-status">Go offline / online, or Update</a></p>
         </div>
     </section>
 <?php else: ?>

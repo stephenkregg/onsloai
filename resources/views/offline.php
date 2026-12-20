@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Back soon · ONSLO AI</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
     <link rel="stylesheet" href="/assets/css/app.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css') ?>">
     <link rel="stylesheet" href="/assets/css/onslo.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/onslo.css') ?>">
 </head>

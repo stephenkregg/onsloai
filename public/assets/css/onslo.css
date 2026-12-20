@@ -718,3 +718,75 @@ a.ui-list__item:hover .ui-list__title { color: var(--onslo-blue-ink); }
 [data-theme="dark"] .public-main .hero-actions .hero-cta:hover { border-color: #dfe6ef; background: #dfe6ef; color: #080c13; }
 [data-theme="dark"] .public-main .hero-actions .hero-outline { border-color: rgba(255, 255, 255, .55); color: #f4f7fb; }
 [data-theme="dark"] .public-main .hero-actions .hero-outline:hover { border-color: #fff; background: #fff; color: #080c13; }
+.health-gray { background: var(--onslo-text-3); }
+.system-overview-strip.has-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .system-overview-strip.has-three { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------------------------------------------------------------------------------------------
+   System Overview widgets
+   --------------------------------------------------------------------------------------------- */
+.ov-widgets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.ov-widget { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; }
+.ov-views { grid-column: 1 / -1; }
+.ov-widget__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.ov-widget__title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 650; }
+.ov-widget__title svg { width: 18px; height: 18px; color: var(--onslo-blue); }
+.ov-widget__sub { margin: 4px 0 0; color: var(--onslo-text-2); font-size: 12.5px; }
+.ov-widget__foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
+.ov-big { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 0; }
+.ov-big strong { font-size: 30px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.ov-big span { color: var(--onslo-text-2); font-size: 13px; }
+
+.ov-range { display: inline-flex; padding: 3px; border: 1px solid var(--onslo-border); border-radius: 9px; background: var(--onslo-elevated); }
+.ov-range__btn { padding: 5px 11px; border: 0; border-radius: 6px; background: transparent; color: var(--onslo-text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.ov-range__btn:hover { color: var(--onslo-text); }
+.ov-range__btn.is-active { background: var(--onslo-blue); color: #fff; }
+.ov-range__btn:focus-visible { outline: 2px solid var(--onslo-blue); outline-offset: 2px; }
+
+.ov-views__body { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(220px, 1fr); gap: 20px; }
+.ov-views__chart { display: grid; gap: 10px; min-width: 0; }
+.ov-views__chart .ui-chart { height: 230px; }
+.ov-views__top h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; color: var(--onslo-text-2); text-transform: uppercase; letter-spacing: .04em; }
+.ov-top { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: ov-top; }
+.ov-top li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--onslo-border); border-radius: 8px; background: var(--onslo-elevated); counter-increment: ov-top; }
+.ov-top li::before { content: counter(ov-top); flex: 0 0 18px; color: var(--onslo-text-3); font-size: 12px; font-weight: 700; }
+.ov-top code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; color: var(--onslo-text); font-size: 12.5px; }
+.ov-top span { color: var(--onslo-text-2); font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+.ov-stats { display: grid; gap: 0; margin: 0; }
+.ov-stats > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--onslo-border); }
+.ov-stats > div:last-child { border-bottom: 0; }
+.ov-stats dt { display: flex; align-items: center; gap: 8px; color: var(--onslo-text-2); font-size: 13px; font-weight: 500; }
+.ov-stats dd { margin: 0; font-size: 13.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ov-dot { width: 8px; height: 8px; border-radius: 50%; }
+.ov-dot--blue { background: var(--onslo-blue); }
+.ov-dot--green { background: var(--onslo-green); }
+.ov-dot--orange { background: var(--onslo-orange); }
+.ov-dot--gray { background: var(--onslo-text-3); }
+
+.ov-inbox { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ov-inbox__count { display: grid; gap: 2px; padding: 12px; border: 1px solid var(--onslo-border); border-radius: 10px; background: var(--onslo-elevated); color: inherit; text-decoration: none; }
+.ov-inbox__count strong { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ov-inbox__count span { color: var(--onslo-text-2); font-size: 12.5px; }
+.ov-inbox__count.has-items { border-color: color-mix(in srgb, var(--onslo-orange) 55%, transparent); }
+.ov-inbox__count.has-items strong { color: var(--onslo-orange); }
+.ov-inbox__count:hover { border-color: var(--onslo-blue); }
+.ov-feed { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ov-feed a { display: flex; align-items: flex-start; gap: 8px; padding: 7px 6px; border-radius: 8px; color: inherit; text-decoration: none; }
+.ov-feed a:hover { background: var(--onslo-elevated); }
+.ov-feed__kind { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+.ov-feed__kind--ticket { background: color-mix(in srgb, var(--onslo-orange) 16%, transparent); color: var(--onslo-orange); }
+.ov-feed__kind--message { background: color-mix(in srgb, var(--onslo-blue) 16%, transparent); color: var(--onslo-blue); }
+.ov-feed__text { min-width: 0; font-size: 13px; }
+.ov-feed__text strong { font-weight: 600; }
+.ov-feed__text small { display: block; color: var(--onslo-text-2); font-size: 12px; }
+
+@media (max-width: 1100px) {
+    .ov-widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ov-views__body { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+    .ov-widgets { grid-template-columns: minmax(0, 1fr); }
+    .ov-range__btn { padding: 5px 8px; }
+}
+.ov-widget__foot .button { padding: 7px 12px; font-size: 13px; }
