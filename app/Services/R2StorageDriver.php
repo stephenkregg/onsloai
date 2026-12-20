@@ -280,7 +280,7 @@ final class R2StorageDriver implements StorageDriver
             return [
                 'ready' => false,
                 'detail' => $exception->getMessage(),
-                'fix' => 'Check that the R2 bucket exists, the API token can read, write, and delete objects in it, and that existing drives were copied with php bin/console storage:copy-to-r2.',
+                'fix' => 'Check that the R2 buckets exist and the API token can read, write and delete objects in them. Then, in Admin → Storage, press Start fresh (empty drives).',
             ];
         }
 
