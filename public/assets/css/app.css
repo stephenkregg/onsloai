@@ -3147,3 +3147,8 @@ button.my-apps-action { border: 0; background: transparent; cursor: pointer; pad
 .ai-diff-del { background: #7f1d1d66; color: #fecaca; }
 .ai-builder-summary { min-width: 0; min-height: 34px; padding: 0 10px; border: 1px solid #dedfe1; border-radius: 8px; font: inherit; font-size: 12.5px; }
 .ai-builder .ai-action-bar form { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Assistant: answers appear a little at a time */
+.ai-typing-hidden { visibility: hidden; }
+.assistant-message.is-typing [data-answer] > :last-child::after { content: ''; display: inline-block; width: 8px; height: 1em; margin-left: 2px; border-radius: 2px; background: currentColor; vertical-align: -2px; animation: ai-caret 1s steps(2) infinite; }
+@keyframes ai-caret { 50% { opacity: 0; } }
