@@ -123,18 +123,18 @@
                         <?php endif; ?>
                     </div>
                     <?php if ($site['can_update']): ?>
-                        <form class="site-action" method="post" action="/admin/update" data-pin data-confirm="Update the website with the newest version from GitHub?">
-                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                            <button class="button" type="submit">Update</button>
-                        </form>
                         <form class="site-action" method="post" action="/admin/receive-claude" data-pin data-confirm="Merge the edits Claude made in chat into the website and publish them?">
                             <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-                            <button class="button" type="submit">Receive Claude</button>
+                            <button class="button button-grey" type="submit">Receive Claude</button>
+                        </form>
+                        <form class="site-action" method="post" action="/admin/update" data-pin data-confirm="Update the website with the newest version from GitHub?">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <button class="button button-orange" type="submit">Update</button>
                         </form>
                     <?php else: ?>
                         <div class="site-action site-action-note">
-                            <button class="button" type="button" disabled>Update</button>
-                            <button class="button" type="button" disabled>Receive Claude</button>
+                            <button class="button button-grey" type="button" disabled>Receive Claude</button>
+                            <button class="button button-orange" type="button" disabled>Update</button>
                             <small>Needs a GitHub token in <code>.env</code> (<code>GITHUB_DEPLOY_TOKEN</code>).</small>
                         </div>
                     <?php endif; ?>
