@@ -9,8 +9,27 @@ $currentAccess = $selectedFolder !== '' ? ($folderAccess[$selectedFolder] ?? [])
 $canUploadHere = $selectedFolder !== '' ? in_array('write', $currentAccess, true) && $selectedFolder !== $trashFolder : $canWriteDrive;
 $uploadFolder = $selectedFolder !== '' && $selectedFolder !== $trashFolder ? $selectedFolder : 'Documents';
 $folderOrder = array_flip($defaultFolders);
-$sortedFolders = $folders;
-usort($sortedFolders, static fn (string $a, string $b): int => [isset($folderOrder[$a]) ? 0 : 1, $folderOrder[$a] ?? 0, strtolower($a)] <=> [isset($folderOrder[$b]) ? 0 : 1, $folderOrder[$b] ?? 0, strtolower($b)]);
+$byFolderOrder = static fn (string $a, string $b): int => [isset($folderOrder[$a]) ? 0 : 1, $folderOrder[$a] ?? 0, strtolower($a)] <=> [isset($folderOrder[$b]) ? 0 : 1, $folderOrder[$b] ?? 0, strtolower($b)];
+// Top-level folders (built-in ones first), and the folders inside the open folder.
+$sortedFolders = \App\Support\FolderPath::children($folders, '');
+usort($sortedFolders, $byFolderOrder);
+$childFolders = $selectedFolder === '' ? $sortedFolders : \App\Support\FolderPath::children($folders, $selectedFolder);
+if ($selectedFolder !== '') {
+    usort($childFolders, static fn (string $a, string $b): int => strcasecmp($a, $b));
+}
+// Sidebar tree: each folder followed by the folders inside it, indented.
+$treeFolders = [];
+$addTree = static function (string $parent) use (&$addTree, &$treeFolders, $folders, $byFolderOrder): void {
+    $children = \App\Support\FolderPath::children($folders, $parent);
+    usort($children, $parent === '' ? $byFolderOrder : static fn (string $a, string $b): int => strcasecmp($a, $b));
+    foreach ($children as $child) {
+        $treeFolders[] = $child;
+        $addTree($child);
+    }
+};
+$addTree('');
+$canHoldFolders = static fn (string $path): bool => !in_array(\App\Support\FolderPath::root($path), [$trashFolder, 'System'], true);
+$newFolderParent = $selectedFolder !== '' && $canHoldFolders($selectedFolder) && in_array('write', $currentAccess, true) ? $selectedFolder : '';
 $fileKind = static function (string $name): string {
     $type = \App\Http\Controllers\StorageController::previewType($name);
     if ($type !== null) {
@@ -84,19 +103,20 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
                     </div>
                 </div>
                 <div class="gd-tree-folders" id="gd-tree-folders" data-gd-tree-folders>
-                    <?php foreach ($sortedFolders as $folder): ?>
-                        <a class="gd-tree-link<?= $selectedFolder === $folder ? ' is-active' : '' ?><?= $folder === $trashFolder ? ' is-trash' : '' ?>"
+                    <?php foreach ($treeFolders as $folder): ?>
+                        <?php $depth = \App\Support\FolderPath::depth($folder); ?>
+                        <a class="gd-tree-link gd-tree-depth-<?= min($depth, 8) ?><?= $selectedFolder === $folder ? ' is-active' : '' ?><?= $folder === $trashFolder ? ' is-trash' : '' ?>"
                            href="/storage?folder=<?= rawurlencode($folder) ?>&amp;drive_id=<?= $driveId ?>#gd-big"
-                           data-gd-item="folder" data-name="<?= e($folder) ?>" data-default="<?= in_array($folder, $defaultFolders, true) ? '1' : '0' ?>"
-                           data-perms="<?= e(implode(',', $folderAccess[$folder] ?? [])) ?>" data-gd-drop>
-                            <span class="gd-tree-icon"><?= $folder === $trashFolder ? $gdIcon('trash') : $folderSvg ?></span><span class="gd-tree-name"><?= e($folder) ?></span>
+                           data-gd-item="folder" data-name="<?= e($folder) ?>" data-leaf="<?= e(\App\Support\FolderPath::name($folder)) ?>" data-default="<?= in_array($folder, $defaultFolders, true) ? '1' : '0' ?>"
+                           data-perms="<?= e(implode(',', $folderAccess[$folder] ?? [])) ?>" data-holds="<?= $canHoldFolders($folder) ? '1' : '0' ?>" data-gd-drop>
+                            <span class="gd-tree-icon"><?= $folder === $trashFolder ? $gdIcon('trash') : $folderSvg ?></span><span class="gd-tree-name"><?= e(\App\Support\FolderPath::name($folder)) ?></span>
                         </a>
                     <?php endforeach; ?>
                 </div>
                 <?php foreach ($otherDrives as $otherDrive): ?>
                     <?php
                     $otherId = (int) $otherDrive['id'];
-                    $otherFolders = $otherDriveFolders[$otherId] ?? [];
+                    $otherFolders = \App\Support\FolderPath::children($otherDriveFolders[$otherId] ?? [], '');
                     usort($otherFolders, static fn (string $a, string $b): int => [isset($folderOrder[$a]) ? 0 : 1, $folderOrder[$a] ?? 0, strtolower($a)] <=> [isset($folderOrder[$b]) ? 0 : 1, $folderOrder[$b] ?? 0, strtolower($b)]);
                     ?>
                     <div class="gd-tree-drive-row">
@@ -173,7 +193,16 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
                     <nav class="gd-breadcrumb" aria-label="Location">
                         <a href="/storage?drive_id=<?= $driveId ?>" data-gd-drop-root><?= e($drive['title']) ?></a>
                         <?php if ($selectedFolder !== ''): ?>
-                            <span aria-hidden="true">›</span><strong><?= e($selectedFolder) ?></strong>
+                            <?php $crumbs = explode('/', $selectedFolder); $crumbPath = ''; ?>
+                            <?php foreach ($crumbs as $index => $crumb): ?>
+                                <?php $crumbPath = \App\Support\FolderPath::join($crumbPath, $crumb); ?>
+                                <span aria-hidden="true">›</span>
+                                <?php if ($index === count($crumbs) - 1): ?>
+                                    <strong><?= e($crumb) ?></strong>
+                                <?php else: ?>
+                                    <a href="/storage?folder=<?= rawurlencode($crumbPath) ?>&amp;drive_id=<?= $driveId ?>" data-gd-drop data-gd-crumb data-name="<?= e($crumbPath) ?>" data-holds="<?= $canHoldFolders($crumbPath) ? '1' : '0' ?>"><?= e($crumb) ?></a>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
                         <?php endif; ?>
                     </nav>
                     <?php if ($selectedFolder === $trashFolder && $fileEntries !== [] && in_array('delete', $currentAccess, true)): ?>
@@ -186,14 +215,13 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
 
                 <div class="gd-list-head" aria-hidden="true"><span>Name</span><span>Created</span><span>Modified</span><span>Size</span><span></span></div>
                 <div class="gd-items" data-gd-items data-view="<?= e($storageView) ?>">
-                    <?php if ($selectedFolder === ''): ?>
-                        <?php foreach ($sortedFolders as $folder): ?>
+                    <?php foreach ($childFolders as $folder): ?>
                             <?php
                             $isTrash = $folder === $trashFolder;
                             $stats = $folderStats[$folder] ?? null;
                             ?>
                             <div class="gd-item gd-item-folder<?= $isTrash ? ' is-trash' : '' ?>" tabindex="0" draggable="true"
-                                 data-gd-item="folder" data-name="<?= e($folder) ?>" data-default="<?= in_array($folder, $defaultFolders, true) ? '1' : '0' ?>"
+                                 data-gd-item="folder" data-name="<?= e($folder) ?>" data-leaf="<?= e(\App\Support\FolderPath::name($folder)) ?>" data-holds="<?= $canHoldFolders($folder) ? '1' : '0' ?>" data-default="<?= in_array($folder, $defaultFolders, true) ? '1' : '0' ?>"
                                  data-perms="<?= e(implode(',', $folderAccess[$folder] ?? [])) ?>" data-href="/storage?folder=<?= rawurlencode($folder) ?>&amp;drive_id=<?= $driveId ?>" data-gd-drop>
                                 <a class="gd-item-main" href="/storage?folder=<?= rawurlencode($folder) ?>&amp;drive_id=<?= $driveId ?>" draggable="false">
                                     <span class="gd-thumb gd-thumb-folder">
@@ -203,15 +231,15 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
                                             <?= $folderSvg ?>
                                         <?php endif; ?>
                                     </span>
-                                    <span class="gd-item-name"><?= e($isTrash ? 'Trash' : $folder) ?></span>
+                                    <span class="gd-item-name"><?= e($isTrash ? 'Trash' : \App\Support\FolderPath::name($folder)) ?></span>
                                 </a>
                                 <span class="gd-col"><?= e($formatDate($folderDates[$folder] ?? 0)) ?></span>
                                 <span class="gd-col"><?= e($formatDate((int) ($stats['modified'] ?? ($folderDates[$folder] ?? 0)))) ?></span>
                                 <span class="gd-col"><?= $stats !== null ? e($formatSize((int) $stats['bytes']) . ' · ' . (int) $stats['items'] . ' item' . ((int) $stats['items'] === 1 ? '' : 's')) : '—' ?></span>
-                                <button class="gd-more" type="button" data-gd-more aria-label="More actions for <?= e($folder) ?>" title="More actions">⋮</button>
+                                <button class="gd-more" type="button" data-gd-more aria-label="More actions for <?= e(\App\Support\FolderPath::name($folder)) ?>" title="More actions">⋮</button>
                             </div>
-                        <?php endforeach; ?>
-                    <?php else: ?>
+                    <?php endforeach; ?>
+                    <?php if ($selectedFolder !== ''): ?>
                         <?php foreach ($fileEntries as $entry): ?>
                             <?php
                             $kind = $fileKind($entry['name']);
@@ -244,10 +272,10 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
                     <?php endif; ?>
                 </div>
 
-                <?php if ($selectedFolder !== '' && $fileEntries === []): ?>
+                <?php if ($selectedFolder !== '' && $fileEntries === [] && $childFolders === []): ?>
                     <div class="gd-empty-box">
                         <span class="gd-thumb-folder gd-empty-folder"><?= $selectedFolder === $trashFolder ? $gdIcon('trash') : $folderSvg ?></span>
-                        <p><?= $searchQuery !== '' ? 'No files match "' . e($searchQuery) . '".' : ($selectedFolder === $trashFolder ? 'The Trash Bin is empty.' : 'This folder is empty. Drop files here or use Upload.') ?></p>
+                        <p><?= $searchQuery !== '' ? 'No files match "' . e($searchQuery) . '".' : ($selectedFolder === $trashFolder ? 'The Trash Bin is empty.' : 'This folder is empty. Drop files or folders here, or use Upload or New Folder.') ?></p>
                     </div>
                 <?php endif; ?>
                 <p class="gd-empty-box" data-gd-no-match hidden>No folders match your search.</p>
@@ -295,9 +323,10 @@ $fileEntries = array_values(array_filter($contents, static fn (array $entry): bo
         <input type="hidden" name="source_drive_id" value="">
         <input type="hidden" name="source_folder" value="">
     </form>
-    <form method="post" action="/storage/folders" hidden data-gd-new-folder-form>
+    <form method="post" action="/storage/folders" hidden data-gd-new-folder-form data-parent-name="<?= e($newFolderParent !== '' ? \App\Support\FolderPath::name($newFolderParent) : '') ?>">
         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
         <input type="hidden" name="drive_id" value="<?= $driveId ?>">
+        <input type="hidden" name="parent" value="<?= e($newFolderParent) ?>">
         <input type="hidden" name="name" value="">
     </form>
 

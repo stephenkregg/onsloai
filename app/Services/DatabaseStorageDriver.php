@@ -295,7 +295,7 @@ final class DatabaseStorageDriver implements StorageDriver
     private function validateLocation(string $directoryName, string $folderName): void
     {
         $this->validateDirectoryName($directoryName);
-        if (!preg_match('/\A[A-Za-z0-9 _-]{1,64}\z/', $folderName) || $folderName === '.' || $folderName === '..') {
+        if (!\App\Support\FolderPath::isValid($folderName)) {
             throw new RuntimeException('That folder name is not allowed.');
         }
     }

@@ -289,5 +289,14 @@ check(isset($payments['ytd'], $payments['week'], $payments['month'], $payments['
 $inbox = $stats->inbox($adminId);
 check(isset($inbox['tickets_waiting'], $inbox['messages_unread']), 'Support & messages widget has tickets and unread messages');
 
+/* Storage: folders inside folders ---------------------------------------------------------- */
+check(App\Support\FolderPath::isValid('Projects/2027/Designs') && !App\Support\FolderPath::isValid('Projects//2027') && !App\Support\FolderPath::isValid('../etc') && !App\Support\FolderPath::isValid('a/'), 'Folder paths are checked segment by segment');
+check(!App\Support\FolderPath::isValid(implode('/', array_fill(0, 9, 'a'))) && App\Support\FolderPath::isValid(implode('/', array_fill(0, 8, 'a'))), 'Folders go up to 8 levels deep');
+check(App\Support\FolderPath::parent('A/B/C') === 'A/B' && App\Support\FolderPath::name('A/B/C') === 'C' && App\Support\FolderPath::root('A/B/C') === 'A' && App\Support\FolderPath::parent('A') === '', 'Parent, name and top folder of a path');
+check(App\Support\FolderPath::isWithin('A/B', 'A') && !App\Support\FolderPath::isWithin('AB', 'A') && App\Support\FolderPath::isWithin('A', 'A'), 'Inside-a-folder check does not confuse "AB" with "A"');
+$sample = ['A', 'A/B', 'A/B/C', 'AB', 'D'];
+check(App\Support\FolderPath::tree($sample, 'A') === ['A', 'A/B', 'A/B/C'] && App\Support\FolderPath::children($sample, '') === ['A', 'AB', 'D'] && App\Support\FolderPath::children($sample, 'A') === ['A/B'], 'A folder\'s tree and its direct children');
+check(App\Support\FolderPath::rebase('A/B/C', 'A/B', 'X/B') === 'X/B/C' && App\Support\FolderPath::rebase('A/B', 'A/B', 'Z') === 'Z', 'Moving a folder moves everything inside it');
+
 exec('rm -rf ' . escapeshellarg($storageRoot));
 echo "All platform tests passed.\n";

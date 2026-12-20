@@ -27,9 +27,12 @@ final class StorageFolderAccess
         if ($access === 'owner') {
             return $all;
         }
-        $row = $this->override((int) $drive['id'], $folderName, $userId, $all);
-        if ($row !== null) {
-            return $row;
+        // A folder inside another folder follows the nearest folder above it that has its own settings.
+        for ($path = $folderName; $path !== ''; $path = \App\Support\FolderPath::parent($path)) {
+            $row = $this->override((int) $drive['id'], $path, $userId, $all);
+            if ($row !== null) {
+                return $row;
+            }
         }
 
         return $access === 'write' ? $all : ($access === 'read' ? ['read', 'download'] : []);

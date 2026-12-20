@@ -26,6 +26,10 @@ document.addEventListener('change', (event) => {
     const items = page.querySelector('[data-gd-items]');
     const CLIP_KEY = 'onslo-storage-clipboard';
     let target = null; // { el, type, name, perms, isDefault, data }
+    // Folders inside folders are paths: "Projects/2027". leafName gives "2027".
+    const leafName = (path) => path.slice(path.lastIndexOf('/') + 1);
+    const parentOf = (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+    const isWithin = (path, ancestor) => path === ancestor || path.startsWith(`${ancestor}/`);
     let toastTimer = 0;
 
     const toast = (message) => {
@@ -48,7 +52,7 @@ document.addEventListener('change', (event) => {
         const clip = clipboard();
         page.querySelectorAll('.gd-item').forEach((el) => {
             const isCut = !!clip && clip.mode === 'cut' && clip.driveId === driveId && el.dataset.name === clip.name
-                && ((clip.type === 'folder' && el.dataset.gdItem === 'folder' && currentFolder === '')
+                && ((clip.type === 'folder' && el.dataset.gdItem === 'folder')
                     || (clip.type === 'file' && el.dataset.gdItem === 'file' && clip.folder === currentFolder));
             el.classList.toggle('is-cut', isCut);
         });
@@ -117,17 +121,19 @@ document.addEventListener('change', (event) => {
         },
         cut(t) {
             setClipboard({ type: t.type, mode: 'cut', driveId, folder: t.type === 'file' ? currentFolder : '', name: t.name });
-            toast(`Cut "${t.name}". Right-click where you want it and choose Paste.`);
+            toast(`Cut "${leafName(t.name)}". Right-click where you want it and choose Paste.`);
         },
         copy(t) {
             setClipboard({ type: t.type, mode: 'copy', driveId, folder: t.type === 'file' ? currentFolder : '', name: t.name });
-            toast(`Copied "${t.name}".`);
+            toast(`Copied "${leafName(t.name)}".`);
         },
         paste(t) {
             const clip = clipboard();
             if (!clip) { return; }
             if (clip.type === 'folder') {
-                submit({ op: 'paste', mode: clip.mode, source_drive_id: clip.driveId, source_folder: clip.name });
+                // Into the right-clicked folder, or into the folder that is open.
+                const into = t && t.type === 'folder' ? t.name : currentFolder;
+                submit({ op: 'paste', mode: clip.mode, source_drive_id: clip.driveId, source_folder: clip.name, target_folder: into });
             } else {
                 const intoFolder = t && t.type === 'folder' ? t.name : currentFolder;
                 submit({ op: 'file_paste', mode: clip.mode, source_drive_id: clip.driveId, source_folder: clip.folder, file: clip.name, folder: intoFolder });
@@ -138,21 +144,27 @@ document.addEventListener('change', (event) => {
             if (t.type === 'folder') { submit({ op: 'duplicate', folder: t.name }); } else { submit({ op: 'file_duplicate', folder: currentFolder, file: t.name }); }
         },
         async newfolder() {
-            const name = await askName('New folder', 'Untitled folder', 'Letters, numbers, spaces, - and _ only.', true);
-            if (!name) { return; }
             const form = page.querySelector('[data-gd-new-folder-form]');
+            const parentName = form?.dataset.parentName || '';
+            if (currentFolder !== '' && parentName === '') {
+                toast(`Folders can't be made inside ${leafName(currentFolder)}.`);
+                return;
+            }
+            const name = await askName(parentName ? `New folder in ${parentName}` : 'New folder', 'Untitled folder', 'Letters, numbers, spaces, - and _ only.', true);
+            if (!name) { return; }
             form.querySelector('input[name="name"]').value = name;
             form.submit();
         },
         async rename(t) {
             const isFolder = t.type === 'folder';
-            const name = await askName('Rename', t.name, isFolder ? 'Letters, numbers, spaces, - and _ only.' : '', isFolder);
-            if (!name || name === t.name) { return; }
+            const current = isFolder ? leafName(t.name) : t.name;
+            const name = await askName('Rename', current, isFolder ? 'Letters, numbers, spaces, - and _ only.' : '', isFolder);
+            if (!name || name === current) { return; }
             if (isFolder) { submit({ op: 'rename', folder: t.name, new_name: name }); } else { submit({ op: 'file_rename', folder: currentFolder, file: t.name, new_name: name }); }
         },
         async delete(t) {
             if (t.type === 'folder') {
-                const ok = await confirmBox('Delete folder?', `"${t.name}" will be removed and its files will go to the Trash Bin.`, 'Delete');
+                const ok = await confirmBox('Delete folder?', `"${leafName(t.name)}" will be removed, with every folder inside it. Its files will go to the Trash Bin.`, 'Delete');
                 if (ok) { submit({ op: 'delete', folder: t.name }); }
                 return;
             }
@@ -189,7 +201,13 @@ document.addEventListener('change', (event) => {
         let pasteLabel = 'Paste';
         if (clip) {
             if (clip.type === 'folder') {
-                canPaste = canWrite && !isItem && currentFolder === '';
+                if (isFolder) {
+                    canPaste = has(t, 'write') && t.data.holds === '1' && !(clip.driveId === driveId && isWithin(t.name, clip.name));
+                    pasteLabel = 'Paste into folder';
+                } else {
+                    const here = page.querySelector('[data-gd-new-folder-form]')?.dataset.parentName || '';
+                    canPaste = canWrite && !isItem && (currentFolder === '' || here !== '') && !(clip.driveId === driveId && currentFolder !== '' && isWithin(currentFolder, clip.name));
+                }
             } else if (isFolder) {
                 canPaste = has(t, 'write') && t.name !== trash;
                 pasteLabel = 'Paste into folder';
@@ -419,11 +437,28 @@ document.addEventListener('change', (event) => {
         page.querySelectorAll('.is-dragging, .is-drop').forEach((el) => el.classList.remove('is-dragging', 'is-drop'));
         dragged = null;
     });
-    const dropTarget = (event) => event.target.closest?.('[data-gd-drop]');
+    const dropTarget = (event) => event.target.closest?.('[data-gd-drop], [data-gd-drop-root]');
+    const destinationOf = (el) => (el.hasAttribute('data-gd-drop-root') ? '' : el.dataset.name);
+    // Where can the dragged item go? Files: into any other folder. Folders: into any folder that isn't
+    // itself, inside itself, already its parent, or a folder that can't hold folders (Trash deletes it).
+    const canDropOn = (el) => {
+        const destination = destinationOf(el);
+        if (dragged.type === 'file') {
+            return destination !== '' && destination !== currentFolder;
+        }
+        if (dragged.isDefault) {
+            return false;
+        }
+        if (destination === trash) {
+            return true;
+        }
+        return !isWithin(destination, dragged.name) && destination !== parentOf(dragged.name)
+            && (destination === '' || el.dataset.holds === '1');
+    };
     page.addEventListener('dragover', (event) => {
         const over = dropTarget(event);
         const fromDesktop = !dragged && event.dataTransfer?.types?.includes('Files');
-        if (over && dragged && over.dataset.name !== (dragged.type === 'folder' ? dragged.name : currentFolder)) {
+        if (over && dragged && canDropOn(over)) {
             event.preventDefault();
             page.querySelectorAll('.is-drop').forEach((el) => { if (el !== over) { el.classList.remove('is-drop'); } });
             over.classList.add('is-drop');
@@ -453,9 +488,9 @@ document.addEventListener('change', (event) => {
             }
             return;
         }
-        if (!over) { return; }
+        if (!over || !canDropOn(over)) { return; }
         event.preventDefault();
-        const destination = over.dataset.name;
+        const destination = destinationOf(over);
         const item = dragged;
         dragged = null;
         if (item.type === 'file') {
@@ -468,7 +503,7 @@ document.addEventListener('change', (event) => {
             actions.delete(item);
             return;
         }
-        toast('Folders can\'t be put inside other folders yet. Drag files instead.');
+        submit({ op: 'move_folder', folder: item.name, target_folder: destination });
     });
 
     // ---------- Properties ----------
