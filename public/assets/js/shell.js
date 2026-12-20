@@ -405,13 +405,19 @@
     render();
 }());
 
-// Usage warnings: the server decides when to show them (sign-in, Storage/Assistant visits), so just open it.
+// Pop-ups the server asks for (usage warnings, "all team seats are in use"): open them one after another.
 (function () {
-    var alertBox = document.querySelector('[data-storage-alert]');
-    if (!alertBox || typeof alertBox.showModal !== 'function') { return; }
-    alertBox.showModal();
-    var close = alertBox.querySelector('[data-storage-alert-close]');
-    if (close) { close.addEventListener('click', function () { alertBox.close(); }); }
+    var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-storage-alert], [data-auto-dialog]'));
+    var next = function () {
+        var box = boxes.shift();
+        if (!box || typeof box.showModal !== 'function') { return; }
+        box.addEventListener('close', next, { once: true });
+        box.querySelectorAll('[data-storage-alert-close], [data-dialog-close]').forEach(function (button) {
+            button.addEventListener('click', function () { box.close(); });
+        });
+        box.showModal();
+    };
+    next();
 }());
 
 // File pickers that upload as soon as a file is chosen (e.g. My Apps → Upload App).

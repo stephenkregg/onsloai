@@ -116,6 +116,7 @@ $router->post('/account/security/sessions/revoke-others', [$security, 'revokeOth
 $router->get('/billing', [$billing, 'index']);
 $router->get('/upgrade', [$billing, 'upgrade']);
 $router->post('/billing/change-plan', [$billing, 'changePlan']);
+$router->post('/billing/packs/checkout', [$billing, 'buyPack']);
 $router->post('/billing/checkout', [$billing, 'checkout']);
 $router->post('/billing/free-plan', [$billing, 'chooseFreePlan']);
 $router->post('/billing/ai-tokens/checkout', [$billing, 'purchaseAiTokens']);
@@ -254,6 +255,9 @@ $router->post('/admin/membership-plans/availability', [$admin, 'setPlanAvailabil
 $router->post('/admin/membership-plans/best-value', [$admin, 'setBestValuePlan']);
 $router->post('/admin/membership-plans/duplicate', [$admin, 'duplicatePlan']);
 $router->post('/admin/membership-plans/delete', [$admin, 'deletePlan']);
+$router->post('/admin/addon-packs/save', [$admin, 'savePack']);
+$router->post('/admin/addon-packs/availability', [$admin, 'setPackAvailability']);
+$router->post('/admin/addon-packs/delete', [$admin, 'deletePack']);
 
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 

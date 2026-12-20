@@ -122,6 +122,20 @@
         <p class="field-hint">Choose which drives each person can use in Storage → Manage access.</p>
     </section>
 
+    <?php $seatsUsed = $teamSummary['memberCount'] + count($teamSummary['invitations']) + count($teamSummary['phoneInvitations']); ?>
+    <?php if ($canManageTeam && $teamSummary['teamActive'] && $seatsUsed >= $teamSummary['seatLimit']): ?>
+        <dialog class="storage-alert is-high" data-auto-dialog aria-labelledby="seat-alert-title">
+            <div class="storage-alert-icon" aria-hidden="true">!</div>
+            <h2 id="seat-alert-title">All team seats are in use</h2>
+            <p>You have reached the maximum amount of Team Member Seats available with your Membership Plan. Please choose an option below to add more available seats.</p>
+            <div class="storage-alert-actions">
+                <a class="button storage-alert-buy" href="/upgrade#seat-packs">Add More Seats</a>
+                <a class="button button-secondary" href="/upgrade">Upgrade Plan</a>
+            </div>
+            <button class="text-link link-button" type="button" data-dialog-close>Not now</button>
+        </dialog>
+    <?php endif; ?>
+
     <?php if ($canManageTeam && $teamSummary['teamActive']): ?>
         <section class="settings-card team-section">
             <h2>Invite a Team Member</h2>
@@ -129,6 +143,10 @@
             <?php $pendingInvitations = count($teamSummary['invitations']) + count($teamSummary['phoneInvitations']); ?>
             <?php if ($teamSummary['memberCount'] + $pendingInvitations >= $teamSummary['seatLimit']): ?>
                 <p class="team-capacity-note">All member seats are in use or reserved by pending invites.</p>
+                <div class="settings-actions">
+                    <a class="button button-small" href="/upgrade#seat-packs">Add More Seats</a>
+                    <a class="button button-small button-secondary" href="/upgrade">Upgrade Plan</a>
+                </div>
             <?php else: ?>
                 <form class="team-invite-form" method="post" action="/team/invite">
                     <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">

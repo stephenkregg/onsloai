@@ -98,6 +98,9 @@
             <?php $planForm = $editing; require __DIR__ . '/plan-form.php'; ?>
         </section>
     <?php endif; ?>
+    <span id="packs"></span>
+    <?php $sectionKind = App\Services\AddonPackService::SEATS; $sectionPacks = $seatPacks; require __DIR__ . '/pack-section.php'; ?>
+    <?php $sectionKind = App\Services\AddonPackService::AI_CREDITS; $sectionPacks = $aiCreditPacks; require __DIR__ . '/pack-section.php'; ?>
 <?php elseif ($tab === 'demo-users'): ?>
     <div class="demo-tools-grid">
         <section class="admin-panel demo-tool">

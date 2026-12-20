@@ -728,6 +728,9 @@ final class AdminController
                 array_column((new MembershipPlanService(app_db()))->all(), null, 'plan_key')
             ) : [],
             'editPlanKey' => $tab === 'plans' && is_string($_GET['edit'] ?? null) ? $_GET['edit'] : null,
+            'seatPacks' => $tab === 'plans' ? (new \App\Services\AddonPackService(app_db()))->packs(\App\Services\AddonPackService::SEATS) : [],
+            'aiCreditPacks' => $tab === 'plans' ? (new \App\Services\AddonPackService(app_db()))->packs(\App\Services\AddonPackService::AI_CREDITS) : [],
+            'editPack' => $tab === 'plans' && is_string($_GET['pack'] ?? null) ? $_GET['pack'] : null,
             'settingsTabs' => self::SETTINGS_TABS,
             'groupInfo' => $this->settingsGroupInfo($tab),
             'pinIsSet' => (new \App\Services\AdminPinService(app_db()))->isSet(),
@@ -929,6 +932,81 @@ final class AdminController
 
             return $name . ' deleted.';
         });
+    }
+
+    /** Create or edit a Team Member Seat Pack or AI Credit Pack. */
+    public function savePack(): void
+    {
+        $this->packAction(function (\App\Services\AddonPackService $packs, array $admin): string {
+            $dollars = static function (string $field): ?int {
+                $value = trim((string) ($_POST[$field] ?? ''));
+                if ($value === '') {
+                    return null;
+                }
+                if (!preg_match('/\A\d{1,7}(?:\.\d{1,2})?\z/', $value)) {
+                    throw new InvalidArgumentException('Enter prices like 49.99.');
+                }
+
+                return (int) round((float) $value * 100);
+            };
+            $quantity = trim((string) ($_POST['quantity'] ?? ''));
+            if (!preg_match('/\A\d{1,9}\z/', $quantity)) {
+                throw new InvalidArgumentException('Enter a whole number.');
+            }
+            $monthly = $dollars('monthly_price') ?? 0;
+            $yearly = $dollars('yearly_price');
+            $enabled = ($_POST['enabled'] ?? '') === '1';
+            $id = filter_var($_POST['pack_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($id !== false && $id !== null && $id > 0) {
+                $packs->save((int) $id, (int) $quantity, $monthly, $yearly, $enabled);
+                $kind = $packs->get((int) $id)['kind'];
+                $this->auditSafely((int) $admin['id'], 'pack.update', $kind . ' #' . $id);
+            } else {
+                $kind = (string) ($_POST['kind'] ?? '');
+                $id = $packs->create($kind, (int) $quantity, $monthly, $yearly, $enabled);
+                $this->auditSafely((int) $admin['id'], 'pack.create', $kind . ' #' . $id);
+            }
+
+            return \App\Services\AddonPackService::label($kind, (int) $quantity) . ' pack saved.';
+        });
+    }
+
+    public function setPackAvailability(): void
+    {
+        $this->packAction(function (\App\Services\AddonPackService $packs, array $admin): string {
+            $id = (int) ($_POST['pack_id'] ?? 0);
+            $available = ($_POST['enabled'] ?? '') === '1';
+            $packs->setAvailable($id, $available);
+            $this->auditSafely((int) $admin['id'], 'pack.availability', '#' . $id . ($available ? ' available' : ' hidden'));
+
+            return $available ? 'Pack is now available to members.' : 'Pack is hidden from members.';
+        });
+    }
+
+    public function deletePack(): void
+    {
+        $this->packAction(function (\App\Services\AddonPackService $packs, array $admin): string {
+            $id = (int) ($_POST['pack_id'] ?? 0);
+            $packs->delete($id);
+            $this->auditSafely((int) $admin['id'], 'pack.delete', '#' . $id);
+
+            return 'Pack deleted. Members who already bought it keep it.';
+        });
+    }
+
+    private function packAction(callable $action): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            set_flash_message('success', $action(new \App\Services\AddonPackService(app_db()), $admin));
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/admin/settings?tab=plans#packs');
     }
 
     /** PIN-checked plan actions from the Plans list. */

@@ -706,6 +706,195 @@ final class StripeBillingService
         return $checkoutUrl;
     }
 
+    /**
+     * Stripe Checkout for a Team Member Seat Pack or AI Credit Pack, billed monthly or yearly.
+     * Seat packs need an active paid Host membership; AI Credit Packs are open to every member.
+     */
+    public function createAddonCheckoutSession(int $userId, string $email, string $name, int $packId, string $period): string
+    {
+        $pack = (new AddonPackService($this->pdo))->get($packId);
+        if (!$pack['enabled']) {
+            throw new RuntimeException('That pack is not available right now.');
+        }
+        if (!in_array($period, ['month', 'year'], true)) {
+            throw new RuntimeException('Choose monthly or yearly billing.');
+        }
+        $amount = $period === 'year' ? ($pack['yearly_price_cents'] ?? AddonPackService::yearlyFor($pack['price_cents'])) : $pack['price_cents'];
+        $membership = $this->membership($userId);
+        if ($pack['kind'] === AddonPackService::SEATS
+            && (!$this->hasPaidMembership($membership) || !in_array($membership['status'], ['active', 'trialing'], true))) {
+            throw new RuntimeException('Team Member Seat Packs need an active paid Host membership. Upgrade your plan first.');
+        }
+        $customerId = $this->ensureCustomer($userId, $email, $name, $membership);
+
+        $purchaseId = bin2hex(random_bytes(16));
+        $now = gmdate('Y-m-d H:i:s');
+        $this->pdo->prepare(
+            'INSERT INTO addon_subscriptions (purchase_id, user_id, pack_id, kind, quantity, billing_period, amount_cents, status, created_at, updated_at)
+             VALUES (:purchase_id, :user_id, :pack_id, :kind, :quantity, :period, :amount, :status, :now, :now)'
+        )->execute([
+            'purchase_id' => $purchaseId, 'user_id' => $userId, 'pack_id' => $pack['id'], 'kind' => $pack['kind'],
+            'quantity' => $pack['quantity'], 'period' => $period, 'amount' => $amount, 'status' => 'pending', 'now' => $now,
+        ]);
+
+        $metadata = ['garwin_user_id' => (string) $userId, 'addon_purchase_id' => $purchaseId, 'addon_kind' => $pack['kind']];
+        $back = $pack['kind'] === AddonPackService::SEATS ? '/team' : '/upgrade';
+        try {
+            $session = $this->stripe->request('POST', 'checkout/sessions', [
+                'mode' => 'subscription',
+                'customer' => $customerId,
+                'client_reference_id' => (string) $userId,
+                'success_url' => $this->applicationUrl() . $back . '?checkout=addon-success',
+                'cancel_url' => $this->applicationUrl() . $back . '?checkout=addon-cancel',
+                'line_items' => [[
+                    'quantity' => 1,
+                    'price_data' => [
+                        'currency' => 'usd',
+                        'unit_amount' => $amount,
+                        'recurring' => ['interval' => $period],
+                        'product_data' => ['name' => 'ONSLO AI ' . AddonPackService::label($pack['kind'], $pack['quantity'])],
+                    ],
+                ]],
+                'metadata' => $metadata,
+                'subscription_data' => ['metadata' => $metadata],
+            ], 'garwin-addon-' . $purchaseId);
+        } catch (RuntimeException | \InvalidArgumentException $exception) {
+            $this->setAddonStatus($purchaseId, 'failed');
+            throw $exception;
+        }
+        $checkoutUrl = $session['url'] ?? null;
+        $sessionId = $session['id'] ?? null;
+        if (!is_string($checkoutUrl) || parse_url($checkoutUrl, PHP_URL_SCHEME) !== 'https'
+            || parse_url($checkoutUrl, PHP_URL_HOST) !== 'checkout.stripe.com' || !is_string($sessionId) || !str_starts_with($sessionId, 'cs_')) {
+            $this->setAddonStatus($purchaseId, 'failed');
+            throw new RuntimeException('Stripe did not return a valid checkout link.');
+        }
+        $this->pdo->prepare(
+            'UPDATE addon_subscriptions SET stripe_checkout_session_id = :session_id, checkout_url = :url, expires_at = :expires, updated_at = :now
+             WHERE purchase_id = :purchase_id'
+        )->execute([
+            'session_id' => $sessionId, 'url' => $checkoutUrl,
+            'expires' => filter_var($session['expires_at'] ?? null, FILTER_VALIDATE_INT) ?: null,
+            'now' => gmdate('Y-m-d H:i:s'), 'purchase_id' => $purchaseId,
+        ]);
+
+        return $checkoutUrl;
+    }
+
+    /** Links Checkout to the pending pack purchase once Stripe says it's paid. */
+    private function synchronizeAddonCheckoutSession(array $session): void
+    {
+        $metadata = $session['metadata'] ?? [];
+        $purchase = $this->addonPurchase((string) ($metadata['addon_purchase_id'] ?? ''));
+        $sessionId = $session['id'] ?? null;
+        $subscriptionId = $session['subscription'] ?? null;
+        $customerId = $session['customer'] ?? null;
+        $amount = filter_var($session['amount_total'] ?? null, FILTER_VALIDATE_INT);
+        if (($session['mode'] ?? null) !== 'subscription' || !is_string($sessionId) || !is_string($subscriptionId)
+            || !str_starts_with($subscriptionId, 'sub_') || !is_string($customerId)
+            || (int) filter_var($session['client_reference_id'] ?? null, FILTER_VALIDATE_INT) !== (int) $purchase['user_id']
+            || $amount !== (int) $purchase['amount_cents'] || strtolower((string) ($session['currency'] ?? '')) !== 'usd'
+            || (is_string($purchase['stripe_checkout_session_id']) && !hash_equals($purchase['stripe_checkout_session_id'], $sessionId))) {
+            throw new RuntimeException('The pack checkout does not match the pending purchase.');
+        }
+        $this->assertStorageAddonCustomer((int) $purchase['user_id'], $customerId);
+        $this->pdo->prepare(
+            'UPDATE addon_subscriptions SET stripe_checkout_session_id = :session_id, stripe_subscription_id = :subscription_id, updated_at = :now
+             WHERE purchase_id = :purchase_id'
+        )->execute(['session_id' => $sessionId, 'subscription_id' => $subscriptionId, 'now' => gmdate('Y-m-d H:i:s'), 'purchase_id' => $purchase['purchase_id']]);
+    }
+
+    /** Turns a pack on, keeps it on while paid, and off when the subscription ends. */
+    private function synchronizeAddonSubscription(array $subscription, int $eventCreated, bool $deleted): void
+    {
+        $metadata = $subscription['metadata'] ?? [];
+        $purchase = $this->addonPurchase((string) ($metadata['addon_purchase_id'] ?? ''));
+        $subscriptionId = $subscription['id'] ?? null;
+        $customerId = $subscription['customer'] ?? null;
+        if (!is_string($subscriptionId) || !str_starts_with($subscriptionId, 'sub_') || !is_string($customerId)
+            || (int) filter_var($metadata['garwin_user_id'] ?? null, FILTER_VALIDATE_INT) !== (int) $purchase['user_id']
+            || (is_string($purchase['stripe_subscription_id']) && $purchase['stripe_subscription_id'] !== ''
+                && !hash_equals($purchase['stripe_subscription_id'], $subscriptionId))) {
+            throw new RuntimeException('The pack subscription does not match its purchase.');
+        }
+        $this->assertStorageAddonCustomer((int) $purchase['user_id'], $customerId);
+        if ($purchase['stripe_event_created'] !== null && $eventCreated < (int) $purchase['stripe_event_created']) {
+            return;
+        }
+        if (!$deleted) {
+            $price = $subscription['items']['data'][0]['price'] ?? null;
+            if (!is_array($price) || (int) ($price['unit_amount'] ?? -1) !== (int) $purchase['amount_cents']
+                || ($price['recurring']['interval'] ?? null) !== $purchase['billing_period']) {
+                throw new RuntimeException('The Stripe pack subscription does not match the price it was bought at.');
+            }
+        }
+        $periodEnd = filter_var($subscription['current_period_end'] ?? null, FILTER_VALIDATE_INT);
+        $this->pdo->prepare(
+            'UPDATE addon_subscriptions SET stripe_subscription_id = :subscription_id, status = :status, current_period_end = :period_end,
+                    stripe_event_created = :event_created, updated_at = :now WHERE purchase_id = :purchase_id'
+        )->execute([
+            'subscription_id' => $subscriptionId,
+            'status' => $deleted ? 'canceled' : (string) ($subscription['status'] ?? 'incomplete'),
+            'period_end' => $periodEnd !== false && $periodEnd > 0 ? gmdate('Y-m-d H:i:s', $periodEnd) : null,
+            'event_created' => $eventCreated,
+            'now' => gmdate('Y-m-d H:i:s'),
+            'purchase_id' => $purchase['purchase_id'],
+        ]);
+    }
+
+    private function expireAddonCheckoutSession(array $session): void
+    {
+        $purchaseId = (string) (($session['metadata'] ?? [])['addon_purchase_id'] ?? '');
+        if (preg_match('/\A[a-f0-9]{32}\z/', $purchaseId) === 1) {
+            $this->pdo->prepare("UPDATE addon_subscriptions SET status = 'failed', updated_at = :now WHERE purchase_id = :id AND status = 'pending'")
+                ->execute(['now' => gmdate('Y-m-d H:i:s'), 'id' => $purchaseId]);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function addonPurchase(string $purchaseId): array
+    {
+        if (preg_match('/\A[a-f0-9]{32}\z/', $purchaseId) !== 1) {
+            throw new \InvalidArgumentException('The pack purchase event is incomplete.');
+        }
+        $statement = $this->pdo->prepare('SELECT * FROM addon_subscriptions WHERE purchase_id = :id');
+        $statement->execute(['id' => $purchaseId]);
+        $purchase = $statement->fetch(PDO::FETCH_ASSOC);
+        if ($purchase === false) {
+            throw new RuntimeException('The pack purchase is not recognized.');
+        }
+
+        return $purchase;
+    }
+
+    private function setAddonStatus(string $purchaseId, string $status): void
+    {
+        $this->pdo->prepare('UPDATE addon_subscriptions SET status = :status, updated_at = :now WHERE purchase_id = :id')
+            ->execute(['status' => $status, 'now' => gmdate('Y-m-d H:i:s'), 'id' => $purchaseId]);
+    }
+
+    /** The member's Stripe customer, created on first purchase. */
+    private function ensureCustomer(int $userId, string $email, string $name, array $membership): string
+    {
+        $customerId = $membership['stripe_customer_id'];
+        if (is_string($customerId) && str_starts_with($customerId, 'cus_')) {
+            return $customerId;
+        }
+        $customer = $this->stripe->request('POST', 'customers', [
+            'email' => $email,
+            'name' => $name,
+            'metadata' => ['garwin_user_id' => (string) $userId],
+        ], 'garwin-customer-' . $userId);
+        $customerId = $customer['id'] ?? null;
+        if (!is_string($customerId) || !str_starts_with($customerId, 'cus_')) {
+            throw new RuntimeException('Stripe did not return a valid billing customer.');
+        }
+        $this->pdo->prepare('UPDATE memberships SET stripe_customer_id = :customer_id, updated_at = :now WHERE user_id = :user_id')
+            ->execute(['customer_id' => $customerId, 'now' => gmdate('Y-m-d H:i:s'), 'user_id' => $userId]);
+
+        return $customerId;
+    }
+
     public function processWebhook(string $payload, string $signature): bool
     {
         $credentials = $this->integrations->requiredCredentials('stripe');
@@ -751,7 +940,13 @@ final class StripeBillingService
                 'customer.subscription.deleted',
             ], true)) {
                 $metadata = $event['data']['object']['metadata'] ?? null;
-                if (is_array($metadata) && isset($metadata['storage_addon_purchase_id'])) {
+                if (is_array($metadata) && isset($metadata['addon_purchase_id'])) {
+                    $this->synchronizeAddonSubscription(
+                        $event['data']['object'],
+                        $event['created'],
+                        $event['type'] === 'customer.subscription.deleted'
+                    );
+                } elseif (is_array($metadata) && isset($metadata['storage_addon_purchase_id'])) {
                     $this->synchronizeStorageAddonSubscription(
                         $event['data']['object'],
                         $event['created'],
@@ -781,7 +976,9 @@ final class StripeBillingService
                 'checkout.session.async_payment_succeeded',
             ], true)) {
                 $metadata = $event['data']['object']['metadata'] ?? null;
-                if (is_array($metadata) && isset($metadata['ai_token_purchase_id'])) {
+                if (is_array($metadata) && isset($metadata['addon_purchase_id'])) {
+                    $this->synchronizeAddonCheckoutSession($event['data']['object']);
+                } elseif (is_array($metadata) && isset($metadata['ai_token_purchase_id'])) {
                     $this->synchronizeAiTokenPurchase($event['data']['object']);
                 } elseif (is_array($metadata) && isset($metadata['storage_addon_purchase_id'])) {
                     $this->synchronizeStorageAddonCheckoutSession($event['data']['object']);
@@ -805,7 +1002,9 @@ final class StripeBillingService
                 (new FinancialLedgerService($this->pdo))->recordInvoice($event['data']['object']);
             } elseif ($event['type'] === 'checkout.session.expired') {
                 $metadata = $event['data']['object']['metadata'] ?? null;
-                if (is_array($metadata) && isset($metadata['storage_addon_purchase_id'])) {
+                if (is_array($metadata) && isset($metadata['addon_purchase_id'])) {
+                    $this->expireAddonCheckoutSession($event['data']['object']);
+                } elseif (is_array($metadata) && isset($metadata['storage_addon_purchase_id'])) {
                     $this->expireStorageAddonCheckoutSession($event['data']['object']);
                 } elseif (is_array($metadata) && isset($metadata['appzone_premium_purchase_id'])) {
                     $this->expireAppZonePremiumCheckoutSession($event['data']['object']);

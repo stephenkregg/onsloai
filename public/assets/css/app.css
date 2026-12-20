@@ -1757,6 +1757,7 @@ html[data-theme="light"] .theme-toggle .theme-icon-moon { display: block; }
 .plan-create > summary, .plan-editor-head + details > summary { list-style: none; cursor: pointer; width: fit-content; }
 .plan-create > summary::-webkit-details-marker, .plan-editor-head + details > summary::-webkit-details-marker { display: none; }
 .admin-panel.plan-panel { display: block; }
+.plan-editor h3 { margin: 8px 0 0; font-size: 17px; }
 .plan-editor { margin-top: 16px; display: grid; gap: 16px; }
 .plan-editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 18px; }
 .plan-editor-grid label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
