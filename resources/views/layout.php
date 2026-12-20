@@ -197,7 +197,7 @@ if ($navigation !== null) {
     <div class="app-shell<?= $modulePane !== null ? ' has-module-pane' : '' ?><?= (int) ($appWindowMode ?? 0) === 3 ? ' is-app-fullscreen' : '' ?>" data-app-shell>
         <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
             <div class="sidebar-head">
-                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO home"><img class="logo-for-dark" src="/assets/brand/onslo-logo-dark.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-logo-dark.svg') ?>" alt="ONSLO"><img class="logo-for-light" src="/assets/brand/onslo-logo-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-logo-light.svg') ?>" alt="ONSLO"></a>
+                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO home"><img class="logo-for-dark" src="/assets/brand/onslo-wordmark-dark.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-dark.svg') ?>" alt="ONSLO"><img class="logo-for-light" src="/assets/brand/onslo-wordmark-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-light.svg') ?>" alt="ONSLO"></a>
                 <button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="true" aria-label="Collapse the sidebar to icons" title="Collapse to icons"><?= $icon('sidebar') ?></button>
             </div>
             <form class="sidebar-search" method="get" action="/search" role="search">
@@ -561,7 +561,7 @@ if ($navigation !== null) {
     </div>
 <?php else: ?>
     <header class="public-header">
-        <a class="brand" href="/"><img src="/assets/brand/onslo-logo-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-logo-light.svg') ?>" alt="ONSLO"></a>
+        <a class="brand" href="/"><img src="/assets/brand/onslo-wordmark-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-light.svg') ?>" alt="ONSLO"></a>
         <nav aria-label="Account navigation">
             <a class="text-link header-login" href="/login">Login</a>
             <a class="button button-small header-cta" href="/register">Get Started FREE</a>

@@ -10,7 +10,7 @@
 </head>
 <body class="offline-page">
     <main class="offline-card">
-        <img src="/assets/brand/onslo-logo-light.svg" alt="ONSLO" class="offline-logo">
+        <img src="/assets/brand/onslo-wordmark-light.svg" alt="ONSLO" class="offline-logo">
         <h1>We'll be back soon</h1>
         <p>ONSLO AI is offline for a short while for updates. Your files and account are safe. Please check back shortly.</p>
         <a class="offline-admin-link" href="/login">Admin sign in</a>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the ONSLO logo files in public/assets/brand/ (and public/favicon.svg) from one set of shapes.
+"""Builds the ONSLO logo files (the site uses the text-only wordmark; the Orbital O is the favicon/app icon) in public/assets/brand/ (and public/favicon.svg) from one set of shapes.
 
 Orbital O: a thick metallic O with an electric-blue orbital ring that passes behind it at the top-left and in
 front of it at the bottom-right, plus a small cluster of blue pixels at the upper left.
@@ -87,6 +87,16 @@ def main() -> None:
         write(f'onslo-logo-{theme}-background.svg', svg(470, 130, body, defs, background, 'ONSLO'))
         write(f'onslo-symbol-{theme}.svg', svg(130, 130, symbol(''), gradients(theme, ''), None, 'ONSLO'))
 
+    # Text-only logo (used on the site): the ONSLO wordmark on its own.
+    for theme, background in (('dark', '#000000'), ('light', '#FFFFFF')):
+        mark = wordmark(THEMES[theme][1])
+        write(f'onslo-wordmark-{theme}.svg', f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 298 64" width="298" height="64" role="img" aria-label="ONSLO"><title>ONSLO</title>{mark}</svg>\n')
+        write(f'onslo-wordmark-{theme}-background.svg', f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 -30 366 112" width="366" height="112" role="img" aria-label="ONSLO"><title>ONSLO</title><rect x="-40" y="-30" width="366" height="112" fill="{background}"/>{mark}</svg>\n')
+    write('onslo-wordmark-presentation.svg',
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img" aria-label="ONSLO">'
+          '<rect width="1600" height="450" fill="#000000"/><rect y="450" width="1600" height="450" fill="#FFFFFF"/>'
+          f'<g transform="translate(514 168) scale(2)">{wordmark(THEMES["dark"][1])}</g><g transform="translate(514 618) scale(2)">{wordmark(THEMES["light"][1])}</g></svg>\n')
+
     # Favicon: simplified Orbital O that switches to silver when the browser is in dark mode.
     fav_light = gradients('light', 'l')
     fav_dark = gradients('dark', 'd')
@@ -119,6 +129,7 @@ def main() -> None:
     for size in (180, 192, 512):
         subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), os.path.join(OUT, 'onslo-app-icon.svg'), '-o', os.path.join(OUT, f'app-icon-{size}.png')], check=True)
     subprocess.run(['rsvg-convert', '-w', '1600', os.path.join(OUT, 'onslo-brand-presentation.svg'), '-o', os.path.join(OUT, 'onslo-brand-presentation.png')], check=True)
+    subprocess.run(['rsvg-convert', '-w', '1600', os.path.join(OUT, 'onslo-wordmark-presentation.svg'), '-o', os.path.join(OUT, 'onslo-wordmark-presentation.png')], check=True)
     print('Built ONSLO brand files in public/assets/brand/')
 
 
