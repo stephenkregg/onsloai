@@ -898,6 +898,17 @@ final class AdminController
         });
     }
 
+    public function setBestValuePlan(): void
+    {
+        $this->planAction(function (MembershipPlanService $plans, string $planKey, array $admin): string {
+            $on = ($_POST['best_value'] ?? '') === '1';
+            $plans->setBestValue($on ? $planKey : null);
+            $this->auditSafely((int) $admin['id'], 'plan.best_value', $on ? $planKey : 'cleared');
+
+            return $on ? $plans->get($planKey)['display_name'] . ' is now marked Best Value.' : 'No plan is marked Best Value.';
+        });
+    }
+
     public function duplicatePlan(): void
     {
         $newKey = null;

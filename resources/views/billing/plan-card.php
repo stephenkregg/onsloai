@@ -3,7 +3,8 @@
 $money = static fn (int $cents): string => '$' . number_format($cents / 100, 2);
 ?>
 <?php $isCurrent = $membership['plan_key'] === $plan['plan_key']; $isPaidPlan = App\Services\MembershipPlanService::isPaid($plan); ?>
-<article class="admin-summary-card billing-plan-card">
+<article class="admin-summary-card billing-plan-card<?= !empty($plan['best_value']) ? ' is-best-value' : '' ?>">
+    <?php if (!empty($plan['best_value'])): ?><span class="best-value-badge"><?= icon_svg('check') ?> Best Value</span><?php endif; ?>
     <span class="detail-label"><?= e($plan['display_name']) ?></span>
     <strong><?= $isPaidPlan ? e($money($plan['price_cents'])) . ' / month' : 'Free' ?></strong>
     <?php if ($isPaidPlan && $plan['yearly_price_cents'] !== null): ?>

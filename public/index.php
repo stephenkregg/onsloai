@@ -251,6 +251,7 @@ $router->post('/admin/demo/batch', [$admin, 'demoBatch']);
 $router->post('/admin/membership-plans', [$admin, 'saveMembershipPlan']);
 $router->post('/admin/membership-plans/create', [$admin, 'createMembershipPlan']);
 $router->post('/admin/membership-plans/availability', [$admin, 'setPlanAvailability']);
+$router->post('/admin/membership-plans/best-value', [$admin, 'setBestValuePlan']);
 $router->post('/admin/membership-plans/duplicate', [$admin, 'duplicatePlan']);
 $router->post('/admin/membership-plans/delete', [$admin, 'deletePlan']);
 

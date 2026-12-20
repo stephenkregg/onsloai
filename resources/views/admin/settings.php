@@ -38,7 +38,7 @@
 
         <table class="plan-table">
             <thead>
-                <tr><th>Title</th><th>Description</th><th>Monthly Price</th><th>Yearly Price</th><th>Available</th><th><span class="visually-hidden">Actions</span></th></tr>
+                <tr><th>Title</th><th>Description</th><th>Monthly Price</th><th>Yearly Price</th><th>Available</th><th>Best Value</th><th><span class="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody>
                 <?php foreach ($membershipPlans as $plan): ?>
@@ -54,6 +54,14 @@
                                 <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
                                 <input type="hidden" name="enabled" value="<?= $plan['enabled'] ? '0' : '1' ?>">
                                 <input type="checkbox" aria-label="<?= e($plan['display_name']) ?> available" <?= $plan['enabled'] ? 'checked' : '' ?> <?= $plan['plan_key'] === 'free' ? 'disabled title="New members always join this plan"' : 'data-submit-on-change data-revert-on-cancel' ?>>
+                            </form>
+                        </td>
+                        <td>
+                            <form method="post" action="/admin/membership-plans/best-value" data-pin data-confirm="<?= $plan['best_value'] ? 'Remove the Best Value mark from ' . e($plan['display_name']) . '?' : 'Mark ' . e($plan['display_name']) . ' as Best Value? Only one plan can have it.' ?>">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                                <input type="hidden" name="best_value" value="<?= $plan['best_value'] ? '0' : '1' ?>">
+                                <input type="checkbox" aria-label="<?= e($plan['display_name']) ?> is Best Value" <?= $plan['best_value'] ? 'checked' : '' ?> data-submit-on-change data-revert-on-cancel>
                             </form>
                         </td>
                         <td class="plan-table-actions">

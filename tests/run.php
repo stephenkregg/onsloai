@@ -2102,6 +2102,17 @@ try {
 }
 assertTrue($busyDeleteRefused && $builtinDeleteRefused && $copyGone,
     'Plans with members and built-in plans must not be deletable; an empty plan can be deleted.');
+$planBuilder->setBestValue('pro');
+$planBuilder->setBestValue($standardKey);
+$bestValuePlans = array_values(array_filter($planBuilder->all(), static fn (array $plan): bool => $plan['best_value']));
+assertTrue(count($bestValuePlans) === 1 && $bestValuePlans[0]['plan_key'] === $standardKey,
+    'Only one plan can be Best Value; marking another moves it.');
+$bestCopy = $planBuilder->duplicate($standardKey);
+$planBuilder->setBestValue($bestCopy);
+$planBuilder->delete($bestCopy);
+$planBuilder->setBestValue(null);
+assertTrue($planBuilder->bestValueKey() === null && array_filter(array_column($planBuilder->all(), 'best_value')) === [],
+    'Deleting the Best Value plan or clearing the mark must leave no plan marked.');
 
 $pendingCancellationEvent = $subscriptionEvent;
 $pendingCancellationEvent['id'] = 'evt_subscription_cancel_pending_fixture';

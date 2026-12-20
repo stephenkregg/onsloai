@@ -801,6 +801,8 @@ html[data-theme="dark"] .plan-table-actions .icon-button-danger:hover { color: #
 html[data-theme="dark"] .plan-table tr { border-bottom: 1px solid var(--line); }
 html[data-theme="dark"] .plan-table td { border: 0; }
 }
+html[data-theme="dark"] .billing-plan-card.is-best-value { border: 2px solid #ea7a1a; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); }
+html[data-theme="dark"] .best-value-badge { background: #ea7a1a; color: #ffffff; }
 html[data-theme="dark"] .pin-input { border: 1px solid var(--line); }
 html[data-theme="dark"] body.offline-page { background: #181c24; }
 html[data-theme="dark"] .offline-card { border: 1px solid #333842; background: #1a1a1a; }
