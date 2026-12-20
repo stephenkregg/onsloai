@@ -288,3 +288,48 @@ document.addEventListener('submit', (event) => {
         setTimeout(() => { button.disabled = true; button.textContent = button.dataset.busyText; }, 0);
     }
 });
+
+/* System Overview → Total views: Hour / Day / Week / Month / Year. */
+(() => {
+    const widget = document.querySelector('[data-ov-views]');
+    if (!widget) return;
+    const data = JSON.parse(widget.dataset.ovViews);
+    const captions = {
+        hour: 'views in the last 24 hours',
+        day: 'views in the last 30 days',
+        week: 'views in the last 12 weeks',
+        month: 'views in the last 12 months',
+        year: 'views in the last 5 years',
+    };
+    const canvas = widget.querySelector('canvas[data-ui-chart]');
+    const list = widget.querySelector('[data-ov-top]');
+    const empty = widget.querySelector('[data-ov-empty]');
+    widget.querySelectorAll('[data-ov-range]').forEach((button) => {
+        button.addEventListener('click', () => {
+            const range = data[button.dataset.ovRange];
+            if (!range) return;
+            widget.querySelectorAll('[data-ov-range]').forEach((other) => {
+                other.classList.toggle('is-active', other === button);
+                other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
+            });
+            widget.querySelector('[data-ov-total]').textContent = range.total.toLocaleString();
+            widget.querySelector('[data-ov-caption]').textContent = captions[button.dataset.ovRange];
+            list.replaceChildren(...range.top.map((page) => {
+                const item = document.createElement('li');
+                const path = document.createElement('code');
+                path.textContent = page.path;
+                const views = document.createElement('span');
+                views.textContent = page.views.toLocaleString();
+                item.append(path, views);
+                return item;
+            }));
+            empty.hidden = range.top.length > 0;
+            const config = JSON.parse(canvas.dataset.uiChart);
+            config.labels = range.labels;
+            config.datasets[0].data = range.data;
+            canvas.dataset.uiChart = JSON.stringify(config);
+            canvas.setAttribute('aria-label', `Page views, ${captions[button.dataset.ovRange]}: ${range.total} total`);
+            window.OnsloUI?.redrawChart(canvas);
+        });
+    });
+})();

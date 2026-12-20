@@ -137,20 +137,13 @@ final class AdminController
             'terminalUnlocked' => self::terminalUnlocked(),
             'pinIsSet' => (new \App\Services\AdminPinService(app_db()))->isSet(),
             'healthFixReport' => $section === 'overview' ? $this->takeHealthFixReport() : null,
-            'site' => $section === 'overview' ? (function (): array {
-                $status = new \App\Services\SiteStatusService(app_db(), dirname(__DIR__, 3));
-
-                return [
-                    'offline' => $status->isOffline(),
-                    'offline_since' => $status->offlineSince(),
-                    'last_update' => $status->lastUpdate(),
-                    'can_update' => $status->canUpdate(),
-                ];
-            })() : null,
-            // Update (builder.onsloai.com → www.onsloai.com) lives only here, on System Overview.
-            'publish' => $section === 'overview' ? \App\Services\SitePublishService::fromEnv(dirname(__DIR__, 3))->status() : null,
-            'isBuilder' => trim((string) \App\Support\Env::get('LIVE_SITE_PATH', '')) !== '',
-            'autoUpdate' => $section === 'overview' ? self::autoUpdateStatus(dirname(__DIR__, 3)) : null,
+            // Website status, Update (builder.onsloai.com → www.onsloai.com) and changes from Claude:
+            // on System Overview and on Settings → Website.
+            ...($section === 'overview' ? self::siteUpdateData() : ['site' => null, 'publish' => null, 'isBuilder' => false, 'autoUpdate' => null]),
+            'views' => $section === 'overview' ? $this->safely(fn () => (new \App\Services\PageViewService(app_db()))->overview()) : null,
+            'overviewUsers' => $section === 'overview' ? $this->safely(fn () => (new \App\Services\AdminOverviewService(app_db()))->users()) : null,
+            'overviewPayments' => $section === 'overview' ? $this->safely(fn () => (new \App\Services\AdminOverviewService(app_db()))->payments()) : null,
+            'overviewInbox' => $section === 'overview' ? $this->safely(fn () => (new \App\Services\AdminOverviewService(app_db()))->inbox((int) $admin['id'])) : null,
             'user' => $admin,
             'sections' => self::SECTIONS,
             'section' => $section,
@@ -471,7 +464,7 @@ final class AdminController
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/admin?section=overview');
+        redirect(self::returnTo());
     }
 
     /** System Health "Fix": try to repair the issue, otherwise show detailed directions. */
@@ -559,7 +552,7 @@ final class AdminController
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/admin?section=overview#website-status');
+        redirect(self::returnTo());
     }
 
     /** Admin → System Overview → Roll back: restores the live files saved by the last Update. Super Admin + PIN. */
@@ -577,7 +570,7 @@ final class AdminController
         } catch (InvalidArgumentException | RuntimeException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/admin?section=overview#website-status');
+        redirect(self::returnTo());
     }
 
     public function runTerminal(): void
@@ -606,6 +599,41 @@ final class AdminController
         $history[] = $entry;
         $_SESSION['_admin_terminal'] = array_slice($history, -30);
         redirect('/admin?section=terminal#terminal-end');
+    }
+
+    /** Back to System Overview, or to Settings → Website when the form was sent from there. */
+    private static function returnTo(): string
+    {
+        return ($_POST['return'] ?? '') === 'website' ? '/admin/settings?tab=website#website-status' : '/admin?section=overview#website-status';
+    }
+
+    /** Data for the website status / Update / changes-from-Claude panel. @return array<string, mixed> */
+    public static function siteUpdateData(): array
+    {
+        $root = dirname(__DIR__, 3);
+        $status = new \App\Services\SiteStatusService(app_db(), $root);
+
+        return [
+            'site' => [
+                'offline' => $status->isOffline(),
+                'offline_since' => $status->offlineSince(),
+                'last_update' => $status->lastUpdate(),
+                'can_update' => $status->canUpdate(),
+            ],
+            'publish' => \App\Services\SitePublishService::fromEnv($root)->status(),
+            'isBuilder' => trim((string) \App\Support\Env::get('LIVE_SITE_PATH', '')) !== '',
+            'autoUpdate' => self::autoUpdateStatus($root),
+        ];
+    }
+
+    /** A widget whose data can't be read shows "unavailable" instead of breaking the page. */
+    private function safely(\Closure $load): mixed
+    {
+        try {
+            return $load();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -726,6 +754,7 @@ final class AdminController
             'groupInfo' => $this->settingsGroupInfo($tab),
             'pinIsSet' => (new \App\Services\AdminPinService(app_db()))->isSet(),
             // Comparing the two sites reads every code file, so only on this tab.
+            ...($tab === 'website' ? self::siteUpdateData() : ['site' => null, 'publish' => null, 'isBuilder' => false, 'autoUpdate' => null]),
             'flashMessage' => take_flash_message(),
         ]);
     }

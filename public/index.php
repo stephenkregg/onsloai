@@ -8,7 +8,7 @@ $publicRoot = __DIR__;
 $candidate = realpath($publicRoot . $assetPath);
 
 if (
-    (str_starts_with($assetPath, '/assets/') || str_starts_with($assetPath, '/uploads/appzone/') || str_starts_with($assetPath, '/downloads/') || $assetPath === '/favicon.svg')
+    (str_starts_with($assetPath, '/assets/') || str_starts_with($assetPath, '/uploads/appzone/') || str_starts_with($assetPath, '/downloads/') || in_array($assetPath, ['/favicon.svg', '/favicon-32.png', '/favicon-192.png', '/favicon-512.png', '/apple-touch-icon.png', '/site.webmanifest'], true))
     && is_string($candidate)
     && str_starts_with($candidate, $publicRoot . DIRECTORY_SEPARATOR)
     && is_file($candidate)
@@ -26,6 +26,7 @@ if (
         'woff' => 'font/woff',
         'woff2' => 'font/woff2',
         'app' => 'application/zip',
+        'webmanifest' => 'application/manifest+json',
     ];
     header('Content-Type: ' . ($contentTypes[$extension] ?? 'application/octet-stream'));
     header('Cache-Control: public, max-age=3600');
@@ -287,4 +288,14 @@ if (is_string($path) && str_starts_with($path, '/appzone/run/') && in_array($_SE
     $appZone->runPackageFile(substr($path, strlen('/appzone/run/')));
     return;
 }
+// Page views for System Overview, counted after the page is sent (never breaks a page).
+register_shutdown_function(static function (): void {
+    try {
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        App\Services\PageViewService::recordCurrentRequest(app_db());
+    } catch (Throwable) {
+    }
+});
 $router->dispatch((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'), is_string($path) ? $path : '/');

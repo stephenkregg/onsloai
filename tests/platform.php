@@ -258,5 +258,36 @@ try {
 }
 check((new App\Services\MailService($pdo))->send('x@example.com', 's', 't') === 'email not set up', 'Real sending reports "email not set up" until Resend is added');
 
+/* System Overview: page views and widgets -------------------------------------------- */
+$views = new App\Services\PageViewService($pdo);
+$browser = ['HTTP_USER_AGENT' => 'Mozilla/5.0', 'HTTP_ACCEPT' => 'text/html'];
+check(App\Services\PageViewService::shouldCount('GET', '/', 200, $browser), 'A normal page visit is counted');
+check(!App\Services\PageViewService::shouldCount('GET', '/admin', 200, $browser), 'Admin pages are not counted');
+check(!App\Services\PageViewService::shouldCount('GET', '/assets/css/app.css', 200, $browser), 'Files are not counted');
+check(!App\Services\PageViewService::shouldCount('GET', '/', 302, $browser), 'Redirects are not counted');
+check(!App\Services\PageViewService::shouldCount('POST', '/login', 200, $browser), 'Form posts are not counted');
+check(!App\Services\PageViewService::shouldCount('GET', '/', 200, ['HTTP_USER_AGENT' => 'Googlebot/2.1', 'HTTP_ACCEPT' => 'text/html']), 'Bots are not counted');
+check(App\Services\PageViewService::normalize('/storage/123/edit?x=1') === '/storage/:id/edit', 'Page addresses with ids are grouped');
+$now = time();
+$views->record('/', $now);
+$views->record('/', $now);
+$views->record('/login', $now - 3 * 86400);
+$views->record('/pricing', $now - 400 * 86400);
+$overview = $views->overview($now);
+check($overview['hour']['total'] === 2 && count($overview['hour']['data']) === 24, 'By hour: the last 24 hours');
+check($overview['day']['total'] === 3 && count($overview['day']['data']) === 30, 'By day: the last 30 days');
+check(count($overview['week']['data']) === 12 && count($overview['month']['data']) === 12 && count($overview['year']['data']) === 5, 'By week, month and year');
+check($overview['year']['total'] === 4, 'By year includes last year');
+check($overview['day']['top'][0] === ['path' => '/', 'views' => 2], 'Top pages are ordered by views');
+$stats = new App\Services\AdminOverviewService($pdo);
+$users = $stats->users();
+check($users['total'] >= 2 && $users['admins'] >= 1 && $users['team'] === (int) $pdo->query("SELECT COUNT(*) FROM team_members WHERE role_key = 'member'")->fetchColumn(), 'Users widget counts users, admins and team members');
+check($users['hosts'] + $users['team'] + $users['free'] + $users['admins'] === $users['total'], 'Host, team, free and admin users add up to the total');
+check($users['total'] === (int) $pdo->query('SELECT COUNT(*) FROM users WHERE is_demo = 0')->fetchColumn(), 'Demo accounts are not counted');
+$payments = $stats->payments();
+check(isset($payments['ytd'], $payments['week'], $payments['month'], $payments['year'], $payments['all']), 'Payments widget has YTD, week, month, year and all time');
+$inbox = $stats->inbox($adminId);
+check(isset($inbox['tickets_waiting'], $inbox['messages_unread']), 'Support & messages widget has tickets and unread messages');
+
 exec('rm -rf ' . escapeshellarg($storageRoot));
 echo "All platform tests passed.\n";

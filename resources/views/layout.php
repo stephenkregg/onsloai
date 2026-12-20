@@ -13,6 +13,8 @@ $theme = $user !== null
     <meta name="color-scheme" content="<?= $theme === 'dark' ? 'dark light' : 'light dark' ?>">
     <meta name="theme-color" content="<?= $theme === 'dark' ? '#080C13' : '#F5F7FB' ?>">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <title><?= e(($title ?? 'Workspace') . ' · ' . $appName) ?></title>
     <link rel="stylesheet" href="/assets/css/app.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css') ?>">

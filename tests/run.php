@@ -146,6 +146,7 @@ assertTrue(
         '035_platform_shell.php',
         '036_admin_accounts_paid.php',
         '037_team_invite_emails.php',
+        '038_page_views.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );

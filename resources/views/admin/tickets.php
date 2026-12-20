@@ -14,7 +14,7 @@ $waited = static function (string $time): string {
         <div>
             <p class="eyebrow">SUPPORT TICKETS</p>
             <h2>One database update needed</h2>
-            <p>Open <a href="/admin?section=terminal">Terminal</a>, type <code>migrate</code>, enter your PIN, and click Run. Then come back here.</p>
+            <p>Open <a href="/admin?section=terminal">Terminal</a>, type <code>migrate</code> and click Run. Then come back here.</p>
         </div>
     </section>
 <?php else: ?>
