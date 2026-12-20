@@ -1367,7 +1367,7 @@ img, svg { max-width: 100%; }
 .module-pane-collapsed .module-pane-identity h2,
 .module-pane-collapsed .module-pane-subtitle,
 .module-pane-collapsed .module-pane-link > .module-pane-link-label,
-.module-pane-collapsed .module-pane-assistant,
+.module-pane-collapsed div.module-pane-assistant,
 .module-pane-collapsed .module-pane-resizer { display: none; }
 .module-pane-collapsed .module-pane-link { justify-content: center; padding: 7px 0; }
 .module-pane-collapsed .module-pane-link > .icon-tile { width: 32px; height: 32px; }
@@ -1425,7 +1425,7 @@ img, svg { max-width: 100%; }
     .module-pane-collapsed .module-pane-identity .icon-tile { width: 72px; height: 72px; }
     .module-pane-collapsed .module-pane-identity h2,
     .module-pane-collapsed .module-pane-link > .module-pane-link-label { display: initial; }
-    .module-pane-collapsed .module-pane-assistant { display: flex; }
+    .module-pane-collapsed div.module-pane-assistant { display: flex; }
     .module-pane-collapsed .module-pane-link { justify-content: flex-start; padding: 8px 7px; }
     .module-pane-toggle, .module-pane-resizer { display: none; }
     .main-content { height: auto; min-height: 100vh; overflow: visible; }
@@ -3157,3 +3157,21 @@ html body .sidebar .sidebar-brand img { height: 30px !important; max-width: 150p
 html body .sidebar .sidebar-head { min-height: 52px; align-items: center; }
 html body .sidebar .sidebar-head .sidebar-brand { display: flex; flex: 1 1 auto; width: auto; max-width: none; overflow: visible; }
 html body .sidebar .sidebar-brand img { width: auto !important; object-fit: contain; }
+
+/* Middle window: same collapse button as the side menu; narrow, icons-only when collapsed */
+.module-pane-mini { display: none; }
+.module-pane-collapsed .module-pane-mini { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.module-pane-mini button.module-pane-link { width: 100%; border: 0; background: transparent; font: inherit; cursor: pointer; }
+.module-pane-mini .icon-tile { width: 32px; height: 32px; background: transparent; color: #55585d; box-shadow: none; }
+.module-pane-mini .module-pane-link:hover .icon-tile { background: #eeeeef; }
+.module-pane-collapsed .module-pane-toggle { position: static; display: flex; margin: 2px auto 10px; }
+.module-pane-collapsed .module-pane-identity { padding-top: 0; }
+.module-pane-collapsed .module-pane-identity .icon-tile { width: 30px; height: 30px; transform: none; }
+.module-pane-collapsed .module-pane-link-label, .module-pane-collapsed .module-pane-upload-button span,
+.module-pane-collapsed .module-pane-app-search, .module-pane-collapsed .module-pane-calendar-heading { display: none; }
+@media (max-width: 900px) { .module-pane-collapsed .module-pane-mini { display: none; } }
+.module-pane-collapsed .module-pane-count, .module-pane-collapsed .module-pane-app-action, .module-pane-collapsed .module-pane-app-pages,
+.module-pane-collapsed .module-pane-app-empty, .module-pane-collapsed .module-pane-link .health-dot { display: none !important; }
+.module-pane-collapsed .module-pane-app-row { justify-content: center; }
+.module-pane-collapsed .module-pane-link { position: relative; }
+.module-pane-collapsed .module-pane-app-row { grid-template-columns: minmax(0, 1fr) !important; }

@@ -69,8 +69,10 @@
         shell.classList.toggle('module-pane-collapsed', Boolean(state.moduleCollapsed));
         moduleToggles.forEach((button) => {
             button.setAttribute('aria-expanded', state.moduleCollapsed ? 'false' : 'true');
-            button.setAttribute('aria-label', state.moduleCollapsed ? 'Restore module window' : 'Minimize module window');
-            button.title = state.moduleCollapsed ? 'Restore window' : 'Minimize window';
+            if (button.classList.contains('module-pane-toggle')) {
+                button.setAttribute('aria-label', state.moduleCollapsed ? 'Expand window' : 'Collapse window to icons');
+                button.title = state.moduleCollapsed ? 'Expand window' : 'Collapse to icons';
+            }
         });
     };
     const mainToggles = shell.querySelectorAll('[data-main-pane-toggle]');
@@ -114,6 +116,8 @@
         applyModuleCollapsed();
         applyWidth();
         save();
+        const focusTarget = !state.moduleCollapsed && button.dataset.focusAfter ? document.querySelector(button.dataset.focusAfter) : null;
+        if (focusTarget) { focusTarget.focus(); }
     }));
     moduleMobileToggle?.addEventListener('click', () => {
         const open = !shell.classList.contains('module-pane-open');
