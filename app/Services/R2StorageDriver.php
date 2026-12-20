@@ -444,9 +444,7 @@ final class R2StorageDriver implements StorageDriver
 
     private function validateFolderName(string $folderName): void
     {
-        if (!preg_match('/\A[A-Za-z0-9 _-]{1,64}\z/', $folderName)) {
-            throw new RuntimeException('Folder names may contain letters, numbers, spaces, hyphens, and underscores only.');
-        }
+        \App\Support\FolderPath::assertValid($folderName);
     }
 
     private function validateFileName(string $fileName): void
