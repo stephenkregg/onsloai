@@ -429,3 +429,21 @@ document.addEventListener('change', function (event) {
         input.form && input.form.requestSubmit();
     }
 });
+
+// Dark / light mode toggle (top right). Signed-in pages start dark; the choice is kept for a year.
+document.addEventListener('click', function (event) {
+    var button = event.target instanceof Element ? event.target.closest('[data-theme-toggle]') : null;
+    if (!button) {
+        return;
+    }
+    var root = document.documentElement;
+    var next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    root.dataset.bsTheme = next;
+    document.cookie = 'onslo_theme=' + next + '; path=/; max-age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+        meta.setAttribute('content', next === 'dark' ? '#111316' : '#f4f5f7');
+    }
+    button.title = 'Switch to ' + (next === 'dark' ? 'light' : 'dark') + ' mode';
+});

@@ -1,13 +1,18 @@
+<?php
+// Signed-in pages start dark; the toggle in the top-right corner saves light or dark in a cookie.
+$theme = $user !== null ? (($_COOKIE['onslo_theme'] ?? 'dark') === 'light' ? 'light' : 'dark') : 'light';
+?>
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="<?= $theme ?>" data-bs-theme="<?= $theme ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f4f5f7">
+    <meta name="theme-color" content="<?= $theme === 'dark' ? '#111316' : '#f4f5f7' ?>">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="manifest" href="/site.webmanifest">
     <title><?= e(($title ?? 'Workspace') . ' · ' . $appName) ?></title>
     <link rel="stylesheet" href="/assets/css/app.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css') ?>">
+    <?php if ($user !== null): ?><link rel="stylesheet" href="/assets/css/dark.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/dark.css') ?>"><?php endif; ?>
 </head>
 <body>
 <?php if ($user !== null): ?>
@@ -478,6 +483,10 @@ if ($navigation !== null) {
                 <?php if ($modulePane !== null): ?>
                     <button class="main-pane-toggle mobile-module-toggle" type="button" data-module-pane-mobile-toggle aria-controls="app-module-pane" aria-expanded="false" aria-label="Open module navigation" title="Module navigation"><?= $icon('apps') ?></button>
                 <?php endif; ?>
+                <button class="main-pane-toggle theme-toggle" type="button" data-theme-toggle aria-label="Switch between dark and light mode" title="Switch to <?= $theme === 'dark' ? 'light' : 'dark' ?> mode">
+                    <svg class="nav-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    <svg class="nav-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+                </button>
                 <button class="main-pane-toggle" type="button" data-main-pane-toggle aria-controls="app-main-content" aria-expanded="true" aria-label="Minimize main window" title="Minimize main window"><?= $icon('sidebar') ?></button>
             </div>
             <?php $shellFlash = isset($flashMessage) ? null : take_flash_message(); ?>

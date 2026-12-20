@@ -53,9 +53,9 @@
                 <input type="hidden" name="document_id" value="<?= (int) $document['id'] ?>">
                 <label>
                     <span class="sr-only">Document title</span>
-                    <input type="text" name="title" value="<?= e($document['title']) ?>" maxlength="255" style="width:100%; padding:12px 14px; border:1px solid #d8dce2; border-radius:10px; font-size:1.05rem;" placeholder="Untitled document">
+                    <input type="text" name="title" value="<?= e($document['title']) ?>" maxlength="255" style="width:100%; padding:12px 14px; border:1px solid var(--line, #d8dce2); border-radius:10px; font-size:1.05rem;" placeholder="Untitled document">
                 </label>
-                <textarea name="content" rows="18" style="width:100%; min-height:320px; resize:vertical; padding:14px; border:1px solid #d8dce2; border-radius:12px; font:inherit; line-height:1.6;" placeholder="Write something meaningful…"><?= e($document['content']) ?></textarea>
+                <textarea name="content" rows="18" style="width:100%; min-height:320px; resize:vertical; padding:14px; border:1px solid var(--line, #d8dce2); border-radius:12px; font:inherit; line-height:1.6;" placeholder="Write something meaningful…"><?= e($document['content']) ?></textarea>
                 <div style="display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap;">
                     <span class="muted">Last updated: <?= e($document['updated_at']) ?></span>
                     <button class="button" type="submit">Save changes</button>
