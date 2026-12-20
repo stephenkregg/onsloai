@@ -38,7 +38,7 @@
             <?php endif; ?>
             <div class="ai-attachments" data-attachment-list hidden></div>
             <label class="sr-only" for="assistant-message">Your message</label>
-            <textarea id="assistant-message" name="message" rows="1" maxlength="4000" placeholder="Message Assistant…" data-assistant-input></textarea>
+            <textarea id="assistant-message" name="message" rows="1" maxlength="<?= !empty($user['is_admin']) ? \App\Http\Controllers\AssistantController::ADMIN_MAX_CHARACTERS : \App\Http\Controllers\AssistantController::MEMBER_MAX_CHARACTERS ?>" placeholder="Message Assistant…" data-assistant-input></textarea>
             <div class="ai-composer-bar">
                 <div class="ai-plus">
                     <button class="ai-round" type="button" data-plus-toggle aria-expanded="false" aria-label="Add photos, videos and files" title="Add"><?= icon_svg('plus', 'ai-round-icon') ?></button>

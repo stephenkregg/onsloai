@@ -19,7 +19,7 @@ final class AssistantImageService
 
     public function __construct(
         private readonly IntegrationConfigService $integrations,
-        private readonly AiBudgetService $budget,
+        private readonly ?AiBudgetService $budget,
         private readonly AssistantAttachmentService $attachments,
         ?Closure $requester = null
     ) {
@@ -38,8 +38,9 @@ final class AssistantImageService
         if ($key === '') {
             throw new RuntimeException('Creating pictures needs an OpenAI key in Admin → Settings → Integrations.');
         }
-        $reservation = $this->budget->reserve($userId, self::TOKENS_PER_IMAGE);
-        if ($reservation === null) {
+        // Admins (no budget service) have no token limit.
+        $reservation = $this->budget?->reserve($userId, self::TOKENS_PER_IMAGE);
+        if ($this->budget !== null && $reservation === null) {
             throw new RuntimeException('You have used your available AI tokens, so the picture was not made.');
         }
         try {
@@ -57,11 +58,15 @@ final class AssistantImageService
             } finally {
                 @unlink($file);
             }
-            $this->budget->settle($userId, $reservation, self::TOKENS_PER_IMAGE);
+            if ($reservation !== null) {
+                $this->budget?->settle($userId, $reservation, self::TOKENS_PER_IMAGE);
+            }
 
             return $row;
         } catch (\Throwable $exception) {
-            $this->budget->release($userId, $reservation);
+            if ($reservation !== null) {
+                $this->budget?->release($userId, $reservation);
+            }
             throw $exception instanceof RuntimeException ? $exception : new RuntimeException('The picture could not be made right now.');
         }
     }
