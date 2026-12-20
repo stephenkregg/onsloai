@@ -272,7 +272,7 @@ final class R2StorageDriver implements StorageDriver
                 $this->validateDirectoryName($storageKey);
                 if ($this->listKeys($this->prefix([$storageKey]), 1) === []) {
                     throw new RuntimeException(
-                        'Storage drive ' . $storageKey . ' is missing from R2. Use Admin → Storage → Move files to the new buckets.'
+                        'Storage drive ' . $storageKey . ' is missing from R2. In Admin → Storage, press Start fresh (empty drives).'
                     );
                 }
             }
