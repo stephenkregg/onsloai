@@ -3152,3 +3152,8 @@ button.my-apps-action { border: 0; background: transparent; cursor: pointer; pad
 .ai-typing-hidden { visibility: hidden; }
 .assistant-message.is-typing [data-answer] > :last-child::after { content: ''; display: inline-block; width: 8px; height: 1em; margin-left: 2px; border-radius: 2px; background: currentColor; vertical-align: -2px; animation: ai-caret 1s steps(2) infinite; }
 @keyframes ai-caret { 50% { opacity: 0; } }
+/* Bigger ONSLO logo in the sidebar */
+html body .sidebar .sidebar-brand img { height: 30px !important; max-width: 150px !important; }
+html body .sidebar .sidebar-head { min-height: 52px; align-items: center; }
+html body .sidebar .sidebar-head .sidebar-brand { display: flex; flex: 1 1 auto; width: auto; max-width: none; overflow: visible; }
+html body .sidebar .sidebar-brand img { width: auto !important; object-fit: contain; }
