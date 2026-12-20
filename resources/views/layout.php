@@ -83,7 +83,7 @@ if ($navigation !== null) {
         'assistant' => ['label' => 'Assistant', 'icon' => 'robot', 'links' => [
             ['label' => 'New chat', 'href' => '/assistant', 'icon' => 'robot'],
             ['label' => 'Recent queries', 'href' => '/assistant#assistant-history', 'icon' => 'robot'],
-            ['label' => 'Project folders', 'href' => '/assistant#assistant-projects', 'icon' => 'folder'],
+            ['label' => 'Projects', 'href' => '/assistant#assistant-projects', 'icon' => 'folder'],
         ]],
         'messenger' => ['label' => 'Messenger', 'icon' => 'mail-new', 'links' => [
             ['label' => 'Unread', 'href' => '/messenger?view=new', 'icon' => 'mail-new', 'count' => $navigation['messageCounts']['new']],
@@ -189,7 +189,9 @@ if ($navigation !== null) {
         // Apps home and Storage fill the big window, so no narrow pane.
         $modulePane = null;
     }
-    if ($currentPath === '/assistant' && ($conversation ?? null) === null) {
+    if ($currentPath === '/assistant' && ($conversation ?? null) === null && ($currentProject ?? null) === null
+        && ($conversations ?? []) === [] && ($projects ?? []) === [] && trim((string) ($searchTerm ?? '')) === '') {
+        // A brand-new member's first chat fills the window; the panel appears once there are chats or projects.
         $modulePane = null;
     }
 }
@@ -397,7 +399,7 @@ if ($navigation !== null) {
                             <label class="sr-only" for="assistant-search">Search recent queries</label>
                             <input id="assistant-search" type="search" name="search" value="<?= e($searchTerm ?? '') ?>" placeholder="Search">
                         </form>
-                        <h3 id="assistant-history">Recent queries</h3>
+                        <h3 id="assistant-history"><?= isset($currentProject) && $currentProject !== null ? e($currentProject['name']) . ' chats' : 'Recent queries' ?></h3>
                         <?php if ($conversations === []): ?>
                             <p class="assistant-history-empty">Your conversations will appear here.</p>
                         <?php else: ?>
@@ -406,6 +408,7 @@ if ($navigation !== null) {
                                     <details class="assistant-query <?= $conversation !== null && (int) $conversation['id'] === (int) $item['id'] ? 'active' : '' ?>">
                                         <summary>
                                             <a class="assistant-history-link" href="/assistant?conversation=<?= (int) $item['id'] ?>" <?= $conversation !== null && (int) $conversation['id'] === (int) $item['id'] ? 'aria-current="page"' : '' ?>><?= e($item['title']) ?></a>
+                                            <span class="assistant-query-more" title="Rename, move or delete" aria-label="Chat options">⋯</span>
                                         </summary>
                                         <div class="assistant-query-actions">
                                             <form method="post" action="/assistant/rename">
@@ -415,6 +418,20 @@ if ($navigation !== null) {
                                                 <input id="query-title-<?= (int) $item['id'] ?>" type="text" name="title" value="<?= e($item['title']) ?>" maxlength="80" required>
                                                 <button type="submit">Rename</button>
                                             </form>
+                                            <?php if (($projects ?? []) !== []): ?>
+                                                <form method="post" action="/assistant/projects/move">
+                                                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                                    <input type="hidden" name="conversation_id" value="<?= (int) $item['id'] ?>">
+                                                    <label class="sr-only" for="query-project-<?= (int) $item['id'] ?>">Project</label>
+                                                    <select id="query-project-<?= (int) $item['id'] ?>" name="project_id">
+                                                        <option value="0">No project</option>
+                                                        <?php foreach ($projects as $project): ?>
+                                                            <option value="<?= $project['id'] ?>"<?= (int) ($item['project_id'] ?? 0) === $project['id'] ? ' selected' : '' ?>><?= e($project['name']) ?></option>
+                                                        <?php endforeach; ?>
+                                                    </select>
+                                                    <button type="submit">Move</button>
+                                                </form>
+                                            <?php endif; ?>
                                             <form method="post" action="/assistant/delete" data-confirm="Delete this conversation?">
                                                 <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                                                 <input type="hidden" name="conversation_id" value="<?= (int) $item['id'] ?>">
@@ -425,16 +442,44 @@ if ($navigation !== null) {
                                 <?php endforeach; ?>
                             </nav>
                         <?php endif; ?>
-                        <h3 class="assistant-project-heading" id="assistant-projects">Project folders</h3>
-                        <?php if ($projectFolders === []): ?>
-                            <p class="assistant-history-empty">Create a folder in Storage to organize projects.</p>
-                        <?php else: ?>
-                            <nav class="assistant-project-list" aria-label="Project folders">
-                                <?php foreach ($projectFolders as $folder): ?>
-                                    <a href="/storage?folder=<?= rawurlencode((string) $folder) ?>"><?= icon_tile('folder', 'xs') ?><span><?= e($folder) ?></span></a>
-                                <?php endforeach; ?>
-                            </nav>
-                        <?php endif; ?>
+                        <?php $paneProjects = $projects ?? []; $paneProject = $currentProject ?? null; ?>
+                        <h3 class="assistant-project-heading" id="assistant-projects">Projects</h3>
+                        <nav class="assistant-project-list" aria-label="Projects">
+                            <?php if ($paneProject !== null): ?>
+                                <a class="assistant-project-all" href="/assistant">← All chats</a>
+                            <?php endif; ?>
+                            <?php foreach ($paneProjects as $project): ?>
+                                <details class="assistant-query assistant-project<?= $paneProject !== null && (int) $paneProject['id'] === $project['id'] ? ' active' : '' ?>">
+                                    <summary>
+                                        <a class="assistant-history-link" href="/assistant?project=<?= $project['id'] ?>"<?= $paneProject !== null && (int) $paneProject['id'] === $project['id'] ? ' aria-current="page"' : '' ?>><?= icon_tile('folder', 'xs') ?><span class="assistant-project-name"><?= e($project['name']) ?></span><small><?= $project['chats'] ?></small></a>
+                                        <span class="assistant-query-more" title="Rename or delete" aria-label="Project options">⋯</span>
+                                    </summary>
+                                    <div class="assistant-query-actions">
+                                        <form method="post" action="/assistant/projects/rename">
+                                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                            <input type="hidden" name="project_id" value="<?= $project['id'] ?>">
+                                            <label class="sr-only" for="project-name-<?= $project['id'] ?>">Rename project</label>
+                                            <input id="project-name-<?= $project['id'] ?>" type="text" name="name" value="<?= e($project['name']) ?>" maxlength="60" required>
+                                            <button type="submit">Rename</button>
+                                        </form>
+                                        <form method="post" action="/assistant/projects/delete" data-confirm="Delete the project <?= e($project['name']) ?>? Its chats are kept.">
+                                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                            <input type="hidden" name="project_id" value="<?= $project['id'] ?>">
+                                            <button type="submit">Delete project</button>
+                                        </form>
+                                    </div>
+                                </details>
+                            <?php endforeach; ?>
+                            <details class="assistant-project-new">
+                                <summary><span aria-hidden="true">+</span> New project</summary>
+                                <form class="assistant-query-actions" method="post" action="/assistant/projects/create">
+                                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                    <label class="sr-only" for="new-project-name">Project name</label>
+                                    <input id="new-project-name" type="text" name="name" maxlength="60" placeholder="Project name" required>
+                                    <button type="submit">Create</button>
+                                </form>
+                            </details>
+                        </nav>
                     </div>
                 <?php else: ?>
                     <?php if ($moduleKey === 'apps'): ?>

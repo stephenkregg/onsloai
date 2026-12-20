@@ -102,3 +102,32 @@ foreach ([$png, $notes, $fake] as $temporary) {
     @unlink($temporary);
 }
 exec('rm -rf ' . escapeshellarg($assistantRoot));
+
+// Projects: create, rename, move chats in and out, delete (chats are kept).
+$projectService = new App\Services\AssistantProjectService($pdo);
+$projectId = $projectService->create($assistantUser, '  Launch   plan ');
+$projectService->rename($assistantUser, $projectId, 'Website launch');
+$pdo->prepare("INSERT INTO ai_conversations (user_id, title, created_at, updated_at) VALUES (:user_id, 'Project chat', :now, :now)")
+    ->execute(['user_id' => $assistantUser, 'now' => gmdate('Y-m-d H:i:s')]);
+$projectChat = (int) $pdo->lastInsertId();
+$projectService->moveChat($assistantUser, $projectChat, $projectId);
+$listed = array_values(array_filter($projectService->forUser($assistantUser), static fn (array $p): bool => $p['id'] === $projectId));
+assertTrue($listed !== [] && $listed[0]['name'] === 'Website launch' && $listed[0]['chats'] === 1, 'Projects must be renameable and count their chats.');
+$duplicate = false;
+try {
+    $projectService->create($assistantUser, 'website LAUNCH');
+} catch (InvalidArgumentException) {
+    $duplicate = true;
+}
+assertTrue($duplicate, 'Two projects cannot share a name.');
+$otherUser = (int) $pdo->query('SELECT id FROM users WHERE id <> ' . $assistantUser . ' ORDER BY id LIMIT 1')->fetchColumn();
+$blocked = false;
+try {
+    $projectService->rename($otherUser, $projectId, 'Hijacked');
+} catch (InvalidArgumentException) {
+    $blocked = true;
+}
+assertTrue($blocked && $projectService->find($assistantUser, $projectId)['name'] === 'Website launch', 'Members can only rename their own projects.');
+$projectService->delete($assistantUser, $projectId);
+$kept = $pdo->query('SELECT project_id FROM ai_conversations WHERE id = ' . $projectChat)->fetch(PDO::FETCH_ASSOC);
+assertTrue($kept !== false && $kept['project_id'] === null && $projectService->find($assistantUser, $projectId) === null, 'Deleting a project keeps its chats.');

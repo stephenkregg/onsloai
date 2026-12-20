@@ -8,6 +8,7 @@ use App\Services\AiBudgetService;
 use App\Services\AssistantAttachmentService;
 use App\Services\AssistantFormatter;
 use App\Services\AssistantImageService;
+use App\Services\AssistantProjectService;
 use App\Services\ApiSecretCipher;
 use App\Services\IntegrationConfigService;
 use App\Services\ClaudeChatService;
@@ -29,10 +30,19 @@ final class AssistantController
         $conversation = null;
         $messages = [];
 
-        $sql = 'SELECT id, title, updated_at
+        $projectService = new AssistantProjectService($pdo);
+        $projects = $projectService->forUser((int) $user['id']);
+        $projectInput = filter_var($_GET['project'] ?? null, FILTER_VALIDATE_INT);
+        $currentProject = $projectInput !== false && $projectInput !== null ? $projectService->find((int) $user['id'], (int) $projectInput) : null;
+
+        $sql = 'SELECT id, title, updated_at' . ($projects !== [] || $currentProject !== null ? ', project_id' : '') . '
                 FROM ai_conversations
                 WHERE user_id = :user_id';
         $params = ['user_id' => $user['id']];
+        if ($currentProject !== null) {
+            $sql .= ' AND project_id = :project_id';
+            $params['project_id'] = $currentProject['id'];
+        }
         if ($searchTerm !== '') {
             $sql .= ' AND title LIKE :search';
             $params['search'] = '%' . $searchTerm . '%';
@@ -44,7 +54,7 @@ final class AssistantController
 
         if ($conversationId !== false && $conversationId !== null) {
             $conversationStatement = $pdo->prepare(
-                'SELECT id, title FROM ai_conversations WHERE id = :id AND user_id = :user_id'
+                'SELECT * FROM ai_conversations WHERE id = :id AND user_id = :user_id'
             );
             $conversationStatement->execute(['id' => $conversationId, 'user_id' => $user['id']]);
             $conversation = $conversationStatement->fetch(PDO::FETCH_ASSOC);
@@ -71,6 +81,8 @@ final class AssistantController
             'user' => $user,
             'conversations' => $conversations,
             'projectFolders' => $folderStatement->fetchAll(PDO::FETCH_COLUMN),
+            'projects' => $projects,
+            'currentProject' => $currentProject ?? (is_array($conversation) && !empty($conversation['project_id']) ? $projectService->find((int) $user['id'], (int) $conversation['project_id']) : null),
             'conversation' => $conversation,
             'messages' => $messages,
             'attachments' => (new AssistantAttachmentService($pdo, dirname(__DIR__, 3)))->forMessages(array_column($messages, 'id')),
@@ -78,6 +90,62 @@ final class AssistantController
             'budgetStatus' => $budgetStatus,
             'flashMessage' => take_flash_message(),
         ]);
+    }
+
+    public function createProject(): void
+    {
+        $this->projectAction(static function (AssistantProjectService $projects, int $userId): string {
+            $id = $projects->create($userId, (string) ($_POST['name'] ?? ''));
+
+            return '/assistant?project=' . $id;
+        });
+    }
+
+    public function renameProject(): void
+    {
+        $this->projectAction(static function (AssistantProjectService $projects, int $userId): string {
+            $id = (int) ($_POST['project_id'] ?? 0);
+            $projects->rename($userId, $id, (string) ($_POST['name'] ?? ''));
+
+            return '/assistant?project=' . $id;
+        });
+    }
+
+    public function deleteProject(): void
+    {
+        $this->projectAction(static function (AssistantProjectService $projects, int $userId): string {
+            $projects->delete($userId, (int) ($_POST['project_id'] ?? 0));
+
+            return '/assistant';
+        });
+    }
+
+    public function moveChat(): void
+    {
+        $this->projectAction(static function (AssistantProjectService $projects, int $userId): string {
+            $conversationId = (int) ($_POST['conversation_id'] ?? 0);
+            $projectId = (int) ($_POST['project_id'] ?? 0);
+            $projects->moveChat($userId, $conversationId, $projectId > 0 ? $projectId : null);
+
+            return '/assistant?conversation=' . $conversationId;
+        });
+    }
+
+    private function projectAction(callable $action): void
+    {
+        $user = $this->requireWorkspaceUser();
+        $token = $_POST['_token'] ?? null;
+        if (!Csrf::isValid(is_string($token) ? $token : null)) {
+            http_response_code(419);
+            render('error', ['title' => 'Request expired', 'message' => 'Refresh the page and try again.'], 419);
+            return;
+        }
+        try {
+            redirect($action(new AssistantProjectService(app_db()), (int) $user['id']));
+        } catch (\InvalidArgumentException|\PDOException $exception) {
+            set_flash_message('error', $exception instanceof \PDOException ? 'Projects are being set up. Press Fix in Admin, then try again.' : $exception->getMessage());
+            redirect('/assistant' . (isset($_POST['project_id']) && (int) $_POST['project_id'] > 0 ? '?project=' . (int) $_POST['project_id'] : ''));
+        }
     }
 
     public function rename(): void
@@ -261,8 +329,10 @@ final class AssistantController
         try {
             if ($conversationId === null) {
                 $title = mb_substr($prompt, 0, 80);
-                $createSql = 'INSERT INTO ai_conversations (user_id, title, created_at, updated_at)
-                     VALUES (:user_id, :title, :created_at, :updated_at)';
+                $newProject = filter_var($_POST['project_id'] ?? null, FILTER_VALIDATE_INT);
+                $newProject = $newProject !== false && $newProject !== null && (new AssistantProjectService($pdo))->find((int) $user['id'], (int) $newProject) !== null ? (int) $newProject : null;
+                $createSql = 'INSERT INTO ai_conversations (user_id, title, created_at, updated_at' . ($newProject !== null ? ', project_id' : '') . ')
+                     VALUES (:user_id, :title, :created_at, :updated_at' . ($newProject !== null ? ', ' . $newProject : '') . ')';
                 if ($isPgsql) {
                     $createSql .= ' RETURNING id';
                 }

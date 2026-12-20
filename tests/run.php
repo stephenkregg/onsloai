@@ -152,6 +152,7 @@ assertTrue(
         '040_account_profile.php',
         '041_r2_storage_and_apps.php',
         '042_assistant_attachments.php',
+        '043_assistant_projects.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -2380,7 +2381,7 @@ $assistantHtml = (string) ob_get_clean();
 assertTrue(
     str_contains($assistantHtml, 'Assistant') && str_contains($assistantHtml, 'A saved conversation')
         && str_contains($assistantHtml, 'This reply belongs to your account.')
-        && str_contains($assistantHtml, 'New chat') && str_contains($assistantHtml, 'Project folders')
+        && str_contains($assistantHtml, 'New chat') && str_contains($assistantHtml, '>Projects<') && str_contains($assistantHtml, 'New project')
         && str_contains($assistantHtml, 'Recent queries')
         && str_contains($assistantHtml, 'class="module-pane-assistant"')
         && !str_contains($assistantHtml, 'class="assistant-history"'),
