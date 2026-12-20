@@ -94,6 +94,7 @@ return array(
     'App\\Support\\AppKey' => $baseDir . '/app/Support/AppKey.php',
     'App\\Support\\Csrf' => $baseDir . '/app/Support/Csrf.php',
     'App\\Support\\Env' => $baseDir . '/app/Support/Env.php',
+    'App\\Support\\FolderPath' => $baseDir . '/app/Support/FolderPath.php',
     'App\\View\\Ui' => $baseDir . '/app/View/Ui.php',
     'Composer\\InstalledVersions' => $vendorDir . '/composer/InstalledVersions.php',
 );

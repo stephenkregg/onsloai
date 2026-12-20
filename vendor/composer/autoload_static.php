@@ -113,6 +113,7 @@ class ComposerStaticInit14e3729ad7193a6c48598d7caa8378aa
         'App\\Support\\AppKey' => __DIR__ . '/../..' . '/app/Support/AppKey.php',
         'App\\Support\\Csrf' => __DIR__ . '/../..' . '/app/Support/Csrf.php',
         'App\\Support\\Env' => __DIR__ . '/../..' . '/app/Support/Env.php',
+        'App\\Support\\FolderPath' => __DIR__ . '/../..' . '/app/Support/FolderPath.php',
         'App\\View\\Ui' => __DIR__ . '/../..' . '/app/View/Ui.php',
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
     );

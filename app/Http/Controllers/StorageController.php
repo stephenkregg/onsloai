@@ -109,8 +109,12 @@ final class StorageController
             if (!in_array($selectedFolder, $folders, true)) {
                 redirect('/storage?drive_id=' . (int) $drive['id']);
             }
-            $contents = $storage->listContents((string) $drive['storage_key'], $selectedFolder);
-            $folderIsEmpty = $contents === [];
+            // Files come from storage; the folders inside come from the drive's folder list.
+            $contents = array_values(array_filter(
+                $storage->listContents((string) $drive['storage_key'], $selectedFolder),
+                static fn (array $entry): bool => $entry['type'] !== 'folder'
+            ));
+            $folderIsEmpty = $contents === [] && \App\Support\FolderPath::children($folders, $selectedFolder) === [];
             $queryInput = $_GET['q'] ?? '';
             $query = is_string($queryInput) ? trim($queryInput) : '';
             if ($query !== '') {
@@ -139,8 +143,8 @@ final class StorageController
         } catch (PDOException) {
         }
         $folderStats = [];
-        if ($selectedFolder === '' && $storageView === 'list') {
-            foreach ($folders as $folderName) {
+        if ($storageView === 'list') {
+            foreach (\App\Support\FolderPath::children($folders, $selectedFolder) as $folderName) {
                 $bytes = 0;
                 $items = 0;
                 $modified = $folderDates[$folderName] ?? 0;
@@ -291,6 +295,7 @@ final class StorageController
                 ->execute(['title' => mb_substr('Copy of ' . $source['title'], 0, 64), 'id' => $newId]);
             $target = $driveService->driveForUser((int) $user['id'], $newId);
             $targetFolders = $driveService->folders($newId);
+            uksort($contents, static fn (string $a, string $b): int => [\App\Support\FolderPath::depth($a), $a] <=> [\App\Support\FolderPath::depth($b), $b]);
             foreach ($contents as $folderName => $files) {
                 if (in_array($folderName, $targetFolders, true)) {
                     foreach ($files as $entry) {
@@ -358,7 +363,8 @@ final class StorageController
             set_flash_message('error', 'Enter a valid folder name.');
             redirect('/storage');
         }
-        $name = trim($nameInput);
+        $leaf = trim($nameInput);
+        $parent = is_string($_POST['parent'] ?? null) ? trim((string) $_POST['parent']) : '';
         $pdo = app_db();
         $driveId = $this->postedDriveId();
         $storage = $this->storageProvisioner($pdo);
@@ -369,17 +375,31 @@ final class StorageController
             set_flash_message('error', 'Choose a valid drive.');
             redirect('/storage');
         }
+        $back = '/storage?drive_id=' . (int) $drive['id'] . ($parent !== '' ? '&folder=' . rawurlencode($parent) : '');
         if (!$driveService->canWriteDrive($drive)) {
             set_flash_message('error', 'You have read-only access to this drive.');
-            redirect('/storage?drive_id=' . (int) $drive['id']);
+            redirect($back);
+        }
+        try {
+            $this->assertValidFolderName($leaf);
+            if ($parent !== '') {
+                $this->assertFolder($driveService->folders((int) $drive['id']), $parent);
+                $this->assertCanHoldFolders($parent);
+                $this->assertFolderPermission($pdo, $drive, (int) $user['id'], $parent, 'write');
+            }
+            $name = \App\Support\FolderPath::join($parent, $leaf);
+            $this->assertValidFolderPath($name);
+        } catch (\InvalidArgumentException $exception) {
+            set_flash_message('error', $exception->getMessage());
+            redirect($back);
         }
         $existing = $pdo->prepare(
             'SELECT 1 FROM storage_drive_folders WHERE drive_id = :drive_id AND folder_name = :folder_name'
         );
         $existing->execute(['drive_id' => $drive['id'], 'folder_name' => $name]);
         if ($existing->fetchColumn() !== false) {
-            set_flash_message('error', 'A folder with that name already exists.');
-            redirect('/storage?drive_id=' . (int) $drive['id']);
+            set_flash_message('error', 'A folder with that name already exists here.');
+            redirect($back);
         }
 
         $created = false;
@@ -404,7 +424,7 @@ final class StorageController
                 $storage->removeEmptyFolderForUser((string) $drive['storage_key'], $name);
             }
             set_flash_message('error', $exception->getMessage());
-            redirect('/storage?drive_id=' . (int) $drive['id']);
+            redirect($back);
         } catch (PDOException $exception) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -420,8 +440,8 @@ final class StorageController
         }
 
         (new \App\Services\ActivityLogService($pdo))->record((int) $user['id'], 'onslo.storage', 'storage.folder.created', 'Created folder ' . $name, '/storage?' . http_build_query(['drive_id' => (int) $drive['id'], 'folder' => $name]));
-        set_flash_message('success', 'Folder created.');
-        redirect('/storage?drive_id=' . (int) $drive['id']);
+        set_flash_message('success', 'Folder created' . ($parent !== '' ? ' in ' . \App\Support\FolderPath::name($parent) : '') . '.');
+        redirect($back);
     }
 
     public function deleteFolder(): void
@@ -464,6 +484,9 @@ final class StorageController
         }
 
         try {
+            if (count(\App\Support\FolderPath::tree($driveService->folders((int) $drive['id']), $name)) > 1) {
+                throw new RuntimeException('Only empty folders can be deleted. This one has folders inside.');
+            }
             $storage->removeEmptyFolderForUser((string) $drive['storage_key'], $name);
             $pdo->prepare('DELETE FROM storage_drive_folders WHERE drive_id = :drive_id AND folder_name = :folder_name')
                 ->execute(['drive_id' => $drive['id'], 'folder_name' => $name]);
@@ -805,21 +828,45 @@ final class StorageController
                     $this->assertNotDefault($folderName, 'renamed');
                     $this->assertFolderPermission($pdo, $drive, (int) $user['id'], $folderName, 'rename');
                     $this->assertValidFolderName($newName);
-                    if ($newName === $folderName) {
+                    $newPath = \App\Support\FolderPath::join(\App\Support\FolderPath::parent($folderName), $newName);
+                    if ($newPath === $folderName) {
                         redirect($back);
                     }
-                    if (in_array($newName, $folders, true)) {
-                        throw new \InvalidArgumentException('A folder named "' . $newName . '" already exists.');
+                    if (in_array($newPath, $folders, true)) {
+                        throw new \InvalidArgumentException('A folder named "' . $newName . '" already exists here.');
                     }
-                    $this->transferFolder($pdo, $drive, $folderName, $drive, $newName, true);
+                    $this->assertTreeFits($folders, $folderName, $newPath);
+                    $this->transferTree($pdo, $drive, $folderName, $drive, $newPath, true);
+                    $back = $this->folderUrl($drive, \App\Support\FolderPath::parent($newPath));
                     set_flash_message('success', 'Folder renamed to ' . $newName . '.');
+                    break;
+                case 'move_folder':
+                    // Drag a folder onto another folder (or onto the drive, to put it back at the top).
+                    $targetParent = is_string($_POST['target_folder'] ?? null) ? trim((string) $_POST['target_folder']) : '';
+                    $this->assertFolder($folders, $folderName);
+                    $this->assertNotDefault($folderName, 'moved');
+                    $this->assertFolderPermission($pdo, $drive, (int) $user['id'], $folderName, 'delete');
+                    if ($targetParent === StorageProvisioner::TRASH_FOLDER) {
+                        $moved = $this->folderToTrash($pdo, $drive, $folderName);
+                        set_flash_message('success', 'Folder ' . \App\Support\FolderPath::name($folderName) . ' deleted' . ($moved > 0 ? '. Its ' . $moved . ' file' . ($moved === 1 ? ' is' : 's are') . ' in the Trash Bin.' : '.'));
+                        break;
+                    }
+                    $newPath = $this->moveDestination($pdo, $driveService, $user, $drive, $folders, $folderName, $targetParent);
+                    if ($newPath === null) {
+                        set_flash_message('success', \App\Support\FolderPath::name($folderName) . ' is already there.');
+                        break;
+                    }
+                    $this->transferTree($pdo, $drive, $folderName, $drive, $newPath, true);
+                    $back = $this->folderUrl($drive, $targetParent);
+                    set_flash_message('success', 'Moved ' . \App\Support\FolderPath::name($folderName) . ' into ' . ($targetParent === '' ? $drive['title'] : \App\Support\FolderPath::name($targetParent)) . '.');
                     break;
                 case 'delete':
                     $this->assertFolder($folders, $folderName);
                     $this->assertNotDefault($folderName, 'deleted');
                     $this->assertFolderPermission($pdo, $drive, (int) $user['id'], $folderName, 'delete');
                     $moved = $this->folderToTrash($pdo, $drive, $folderName);
-                    set_flash_message('success', 'Folder ' . $folderName . ' deleted' . ($moved > 0 ? '. Its ' . $moved . ' file' . ($moved === 1 ? ' is' : 's are') . ' in the Trash Bin.' : '.'));
+                    $back = $this->folderUrl($drive, \App\Support\FolderPath::parent($folderName));
+                    set_flash_message('success', 'Folder ' . \App\Support\FolderPath::name($folderName) . ' deleted' . ($moved > 0 ? '. Its ' . $moved . ' file' . ($moved === 1 ? ' is' : 's are') . ' in the Trash Bin.' : '.'));
                     break;
                 case 'file_rename':
                 case 'file_delete':
@@ -836,8 +883,10 @@ final class StorageController
                         throw new \InvalidArgumentException('You have read-only access to this drive.');
                     }
                     $copyName = $this->copyName($folderName, $folders);
-                    $this->transferFolder($pdo, $drive, $folderName, $drive, $copyName, false);
-                    set_flash_message('success', 'Made a copy: ' . $copyName . '.');
+                    $this->assertTreeFits($folders, $folderName, $copyName);
+                    $this->transferTree($pdo, $drive, $folderName, $drive, $copyName, false);
+                    $back = $this->folderUrl($drive, \App\Support\FolderPath::parent($copyName));
+                    set_flash_message('success', 'Made a copy: ' . \App\Support\FolderPath::name($copyName) . '.');
                     break;
                 case 'paste':
                     $mode = ($_POST['mode'] ?? '') === 'cut' ? 'cut' : 'copy';
@@ -853,17 +902,32 @@ final class StorageController
                     if (!$driveService->canWriteDrive($drive)) {
                         throw new \InvalidArgumentException('You have read-only access to this drive.');
                     }
+                    $targetParent = is_string($_POST['target_folder'] ?? null) ? trim((string) $_POST['target_folder']) : '';
+                    if ($targetParent !== '') {
+                        $this->assertFolder($folders, $targetParent);
+                        $this->assertCanHoldFolders($targetParent);
+                        $this->assertFolderPermission($pdo, $drive, (int) $user['id'], $targetParent, 'write');
+                    }
+                    $sameDrive = (int) $sourceDrive['id'] === (int) $drive['id'];
+                    if ($sameDrive && $targetParent !== '' && \App\Support\FolderPath::isWithin($targetParent, $sourceName)) {
+                        throw new \InvalidArgumentException('A folder can\'t go inside itself.');
+                    }
                     if ($mode === 'cut') {
                         $this->assertNotDefault($sourceName, 'moved');
                         $this->assertFolderPermission($pdo, $sourceDrive, (int) $user['id'], $sourceName, 'delete');
-                        if ((int) $sourceDrive['id'] === (int) $drive['id']) {
-                            set_flash_message('success', 'That folder is already in this drive.');
+                        if ($sameDrive && \App\Support\FolderPath::parent($sourceName) === $targetParent) {
+                            set_flash_message('success', 'That folder is already here.');
                             break;
                         }
                     }
-                    $targetName = in_array($sourceName, $folders, true) ? $this->copyName($sourceName, $folders) : $sourceName;
-                    $this->transferFolder($pdo, $sourceDrive, $sourceName, $drive, $targetName, $mode === 'cut');
-                    set_flash_message('success', ($mode === 'cut' ? 'Moved ' : 'Pasted ') . $targetName . '.');
+                    $targetName = \App\Support\FolderPath::join($targetParent, \App\Support\FolderPath::name($sourceName));
+                    if (in_array($targetName, $folders, true)) {
+                        $targetName = $this->copyName($targetName, $folders);
+                    }
+                    $this->assertTreeFits($sourceFolders, $sourceName, $targetName);
+                    $this->transferTree($pdo, $sourceDrive, $sourceName, $drive, $targetName, $mode === 'cut');
+                    $back = $this->folderUrl($drive, $targetParent);
+                    set_flash_message('success', ($mode === 'cut' ? 'Moved ' : 'Pasted ') . \App\Support\FolderPath::name($targetName) . '.');
                     break;
                 default:
                     throw new \InvalidArgumentException('Choose a folder action.');
@@ -1064,6 +1128,18 @@ final class StorageController
 
     /** Delete a folder by moving its files into the Trash Bin. Returns how many files were moved. */
     private function folderToTrash(PDO $pdo, array $drive, string $folderName): int
+    {
+        $driveFolders = (new \App\Services\StorageDriveService($pdo, $this->storageProvisioner($pdo)))->folders((int) $drive['id']);
+        $moved = 0;
+        foreach (array_reverse(\App\Support\FolderPath::tree($driveFolders, $folderName)) as $path) {
+            $moved += $this->oneFolderToTrash($pdo, $drive, $path);
+        }
+
+        return $moved;
+    }
+
+    /** Moves one folder's files into the Trash Bin and removes the (now empty) folder. */
+    private function oneFolderToTrash(PDO $pdo, array $drive, string $folderName): int
     {
         $storage = $this->storageProvisioner($pdo);
         $trash = StorageProvisioner::TRASH_FOLDER;
@@ -1355,17 +1431,195 @@ final class StorageController
         }
     }
 
-    /** @param list<string> $folders */
-    private function copyName(string $name, array $folders): string
+    /** @param list<string> $folders A free "… copy" name next to $path (same parent folder). */
+    private function copyName(string $path, array $folders): string
     {
+        $parent = \App\Support\FolderPath::parent($path);
+        $name = \App\Support\FolderPath::name($path);
         for ($n = 1; $n < 1000; $n++) {
             $suffix = $n === 1 ? ' copy' : ' copy ' . $n;
-            $candidate = mb_substr($name, 0, 64 - strlen($suffix)) . $suffix;
+            $candidate = \App\Support\FolderPath::join($parent, mb_substr($name, 0, 64 - strlen($suffix)) . $suffix);
             if (!in_array($candidate, $folders, true)) {
                 return $candidate;
             }
         }
         throw new \InvalidArgumentException('Too many copies of this folder.');
+    }
+
+    private function assertValidFolderPath(string $path): void
+    {
+        if (!\App\Support\FolderPath::isValid($path)) {
+            throw new \InvalidArgumentException('Folders can go ' . \App\Support\FolderPath::MAX_DEPTH . ' levels deep, with up to ' . \App\Support\FolderPath::MAX_LENGTH . ' characters in the full path.');
+        }
+    }
+
+    /** The Trash Bin and System folder can't have folders made or moved inside them. */
+    private function assertCanHoldFolders(string $path): void
+    {
+        $root = \App\Support\FolderPath::root($path);
+        if ($root === StorageProvisioner::TRASH_FOLDER || $root === 'System') {
+            throw new \InvalidArgumentException('Folders can\'t be put inside ' . $root . '.');
+        }
+    }
+
+    /**
+     * Every folder inside $from still has a valid path once moved to $to.
+     *
+     * @param list<string> $folders
+     */
+    private function assertTreeFits(array $folders, string $from, string $to): void
+    {
+        foreach (\App\Support\FolderPath::tree($folders, $from) as $path) {
+            $this->assertValidFolderPath(\App\Support\FolderPath::rebase($path, $from, $to));
+        }
+    }
+
+    /**
+     * Where a dragged folder ends up inside $targetParent ("" = top of the drive), after every check.
+     * Returns null when it is already there.
+     *
+     * @param list<string> $folders
+     */
+    private function moveDestination(PDO $pdo, \App\Services\StorageDriveService $driveService, array $user, array $drive, array $folders, string $folderName, string $targetParent): ?string
+    {
+        if ($targetParent !== '') {
+            $this->assertFolder($folders, $targetParent);
+            if (\App\Support\FolderPath::isWithin($targetParent, $folderName)) {
+                throw new \InvalidArgumentException('A folder can\'t go inside itself.');
+            }
+            $this->assertCanHoldFolders($targetParent);
+            $this->assertFolderPermission($pdo, $drive, (int) $user['id'], $targetParent, 'write');
+        } elseif (!$driveService->canWriteDrive($drive)) {
+            throw new \InvalidArgumentException('You have read-only access to this drive.');
+        }
+        if (\App\Support\FolderPath::parent($folderName) === $targetParent) {
+            return null;
+        }
+        $newPath = \App\Support\FolderPath::join($targetParent, \App\Support\FolderPath::name($folderName));
+        if (in_array($newPath, $folders, true)) {
+            throw new \InvalidArgumentException(($targetParent === '' ? $drive['title'] : \App\Support\FolderPath::name($targetParent)) . ' already has a folder named "' . \App\Support\FolderPath::name($folderName) . '".');
+        }
+        $this->assertTreeFits($folders, $folderName, $newPath);
+
+        return $newPath;
+    }
+
+    private function folderUrl(array $drive, string $folder): string
+    {
+        return '/storage?drive_id=' . (int) $drive['id'] . ($folder !== '' ? '&folder=' . rawurlencode($folder) : '');
+    }
+
+    /**
+     * Copy (or move) a folder with every folder and file inside it, possibly to another drive.
+     * New folders are made first (parents before children), then files are copied; the originals are
+     * removed only after everything copied. If anything fails, what was made is removed again.
+     */
+    private function transferTree(PDO $pdo, array $sourceDrive, string $sourcePath, array $targetDrive, string $targetPath, bool $move): void
+    {
+        $storage = $this->storageProvisioner($pdo);
+        $driveService = new \App\Services\StorageDriveService($pdo, $storage);
+        $sourceKey = (string) $sourceDrive['storage_key'];
+        $targetKey = (string) $targetDrive['storage_key'];
+        $sameDrive = (int) $sourceDrive['id'] === (int) $targetDrive['id'];
+        $tree = \App\Support\FolderPath::tree($driveService->folders((int) $sourceDrive['id']), $sourcePath);
+        $files = [];
+        $total = 0;
+        foreach ($tree as $path) {
+            $files[$path] = array_values(array_filter($storage->listContents($sourceKey, $path), static fn (array $entry): bool => $entry['type'] !== 'folder'));
+            $total += array_sum(array_map(static fn (array $entry): int => (int) $entry['size'], $files[$path]));
+        }
+        $reserve = !($move && $sameDrive) && $total > 0;
+        if ($reserve && !$this->reserveDriveQuota($pdo, (int) $targetDrive['id'], (int) $targetDrive['owner_user_id'], $total)) {
+            throw new \InvalidArgumentException('There is not enough space on ' . $targetDrive['title'] . ' for this folder.');
+        }
+
+        $created = [];
+        $copied = [];
+        try {
+            foreach ($tree as $path) {
+                $newPath = \App\Support\FolderPath::rebase($path, $sourcePath, $targetPath);
+                $storage->createFolderForUser($targetKey, $newPath);
+                $created[] = $newPath;
+                $pdo->prepare('INSERT INTO storage_drive_folders (drive_id, folder_name, created_at) VALUES (:drive_id, :folder_name, :created_at)')
+                    ->execute(['drive_id' => $targetDrive['id'], 'folder_name' => $newPath, 'created_at' => gmdate('Y-m-d H:i:s')]);
+            }
+            foreach ($tree as $path) {
+                $newPath = \App\Support\FolderPath::rebase($path, $sourcePath, $targetPath);
+                foreach ($files[$path] as $entry) {
+                    $this->copyStoredFile($storage, $sourceKey, $path, (string) $entry['name'], $targetKey, $newPath);
+                    $copied[] = [$newPath, (string) $entry['name']];
+                }
+            }
+        } catch (\Throwable $exception) {
+            foreach ($copied as [$path, $name]) {
+                try {
+                    $storage->deleteFileForUser($targetKey, $path, $name);
+                } catch (\Throwable) {
+                }
+            }
+            foreach (array_reverse($created) as $path) {
+                try {
+                    $storage->removeEmptyFolderForUser($targetKey, $path);
+                } catch (\Throwable) {
+                }
+                $pdo->prepare('DELETE FROM storage_drive_folders WHERE drive_id = :drive_id AND folder_name = :folder_name')
+                    ->execute(['drive_id' => $targetDrive['id'], 'folder_name' => $path]);
+            }
+            if ($reserve) {
+                $this->releaseDriveQuota($pdo, (int) $targetDrive['id'], (int) $targetDrive['owner_user_id'], $total);
+            }
+            throw new RuntimeException('The folder could not be ' . ($move ? 'moved' : 'copied') . ': ' . $exception->getMessage());
+        }
+
+        if (!$move) {
+            return;
+        }
+        foreach (array_reverse($tree) as $path) {
+            foreach ($files[$path] as $entry) {
+                $storage->deleteFileForUser($sourceKey, $path, (string) $entry['name']);
+            }
+            $storage->removeEmptyFolderForUser($sourceKey, $path);
+            $pdo->prepare('DELETE FROM storage_drive_folders WHERE drive_id = :drive_id AND folder_name = :folder_name')
+                ->execute(['drive_id' => $sourceDrive['id'], 'folder_name' => $path]);
+            try {
+                if ($sameDrive) {
+                    $pdo->prepare('UPDATE storage_folder_permissions SET folder_name = :new_name WHERE drive_id = :drive_id AND folder_name = :old_name')
+                        ->execute(['new_name' => \App\Support\FolderPath::rebase($path, $sourcePath, $targetPath), 'drive_id' => $sourceDrive['id'], 'old_name' => $path]);
+                } else {
+                    $pdo->prepare('DELETE FROM storage_folder_permissions WHERE drive_id = :drive_id AND folder_name = :folder_name')
+                        ->execute(['drive_id' => $sourceDrive['id'], 'folder_name' => $path]);
+                }
+            } catch (PDOException) {
+            }
+        }
+        if (!$sameDrive && $total > 0) {
+            $this->releaseDriveQuota($pdo, (int) $sourceDrive['id'], (int) $sourceDrive['owner_user_id'], $total);
+        }
+    }
+
+    /** Copies one stored file to another folder (any drive, any storage backend). */
+    private function copyStoredFile(StorageProvisioner $storage, string $sourceKey, string $sourceFolder, string $fileName, string $targetKey, string $targetFolder): void
+    {
+        $temporary = tempnam(sys_get_temp_dir(), 'onslo-copy-');
+        if ($temporary === false) {
+            throw new RuntimeException('Unable to copy the folder right now.');
+        }
+        try {
+            $handle = fopen($temporary, 'wb');
+            if ($handle === false) {
+                throw new RuntimeException('Unable to copy the folder right now.');
+            }
+            try {
+                $storage->streamFileForUser($sourceKey, $sourceFolder, $fileName, $handle);
+            } finally {
+                fclose($handle);
+            }
+            $storage->storeServerFile($targetKey, $targetFolder, $temporary, $fileName);
+        } finally {
+            if (is_file($temporary)) {
+                @unlink($temporary);
+            }
+        }
     }
 
     /**
