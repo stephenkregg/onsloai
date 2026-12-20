@@ -3125,3 +3125,25 @@ button.my-apps-action { border: 0; background: transparent; cursor: pointer; pad
 .term-command { display: block; padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .term-command:hover { border-color: #93c5fd; background: #f8fbff; }
 .term-command code { font-weight: 700; }
+
+/* Assistant: website builder (admins) */
+.ai-builder-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid #e1e3e6; border-radius: 999px; color: #4b5563; font-size: 12px; cursor: pointer; user-select: none; }
+.ai-builder-toggle span { display: inline-flex; align-items: center; gap: 5px; }
+.ai-builder-toggle input { margin: 0; }
+.ai-builder-toggle:has(input:checked) { border-color: #f59e0b; background: #fffbeb; color: #92400e; }
+.ai-composer.is-builder { border-color: #f59e0b !important; box-shadow: 0 0 0 3px #f59e0b22 !important; }
+.ai-builder .ai-card-kind { background: #fffbeb; color: #b45309; }
+.ai-builder-file { border-top: 1px solid #eef0f2; }
+.ai-builder-file summary { display: flex; align-items: center; gap: 8px; padding: 8px 14px; cursor: pointer; font-size: 12.5px; }
+.ai-builder-file summary code { flex: 1; overflow-wrap: anywhere; }
+.ai-builder-file summary small { color: var(--muted); }
+.ai-builder-tag { padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+.ai-builder-new { background: #dcfce7; color: #166534; }
+.ai-builder-edit { background: #dbeafe; color: #1e40af; }
+.ai-builder-delete { background: #fee2e2; color: #991b1b; }
+.ai-diff { max-height: 360px; margin: 0; padding: 8px 0; overflow: auto; background: #0f172a; color: #cbd5e1; font-size: 12px; line-height: 1.5; }
+.ai-diff span { display: block; padding: 0 12px; white-space: pre; }
+.ai-diff-add { background: #14532d66; color: #bbf7d0; }
+.ai-diff-del { background: #7f1d1d66; color: #fecaca; }
+.ai-builder-summary { min-width: 0; min-height: 34px; padding: 0 10px; border: 1px solid #dedfe1; border-radius: 8px; font: inherit; font-size: 12.5px; }
+.ai-builder .ai-action-bar form { display: flex; flex-wrap: wrap; gap: 8px; }

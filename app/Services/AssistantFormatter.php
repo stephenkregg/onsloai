@@ -28,7 +28,7 @@ TXT;
     public static function parts(string $content): array
     {
         $parts = [];
-        $pattern = '/<(paste|document)(?:\s+title="([^"]{0,200})")?\s*>(.*?)<\/\1>|<image(?:\s+id="(\d+)")?\s+prompt="([^"]{0,2000})"\s*\/?>|<action\s+id="(\d+)"\s*\/>/s';
+        $pattern = '/<(paste|document)(?:\s+title="([^"]{0,200})")?\s*>(.*?)<\/\1>|<image(?:\s+id="(\d+)")?\s+prompt="([^"]{0,2000})"\s*\/?>|<action\s+id="(\d+)"\s*\/>|<builder\s+key="([a-z0-9-]{4,60})"\s*\/>/s';
         $offset = 0;
         if (preg_match_all($pattern, $content, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) > 0) {
             foreach ($matches as $match) {
@@ -37,7 +37,9 @@ TXT;
                 if ($before !== '') {
                     $parts[] = ['type' => 'text', 'body' => $before];
                 }
-                if (isset($match[6]) && $match[6][1] !== -1 && $match[6][0] !== '') {
+                if (isset($match[7]) && $match[7][1] !== -1 && $match[7][0] !== '') {
+                    $parts[] = ['type' => 'builder', 'key' => $match[7][0]];
+                } elseif (isset($match[6]) && $match[6][1] !== -1 && $match[6][0] !== '') {
                     $parts[] = ['type' => 'action', 'id' => (int) $match[6][0]];
                 } elseif (($match[1][0] ?? '') !== '' && $match[1][1] !== -1) {
                     $parts[] = [
@@ -71,7 +73,7 @@ TXT;
             $out[] = match ($part['type']) {
                 'paste', 'document' => ($part['title'] !== '' ? $part['title'] . "\n\n" : '') . $part['body'],
                 'image' => '[Picture: ' . $part['prompt'] . ']',
-                'action' => '',
+                'action', 'builder' => '',
                 default => $part['body'],
             };
         }

@@ -155,6 +155,7 @@ assertTrue(
         '043_assistant_projects.php',
         '044_assistant_actions.php',
         '045_contacts.php',
+        '046_builder_drafts.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -2948,4 +2949,5 @@ putenv('APP_DEBUG');
 require __DIR__ . '/r2.php';
 require __DIR__ . '/assistant.php';
 require __DIR__ . '/terminal.php';
+require __DIR__ . '/builder.php';
 fwrite(STDOUT, "All foundation tests passed.\n");

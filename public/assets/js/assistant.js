@@ -271,15 +271,31 @@
 
   // ---- sending with a progress line -------------------------------------------------------
   let thinkingTimer = null;
+  const builderToggle = root.querySelector('[data-builder-toggle]');
+  if (builderToggle) {
+    try { builderToggle.checked = window.sessionStorage.getItem('onslo-builder') === '1'; } catch (error) { /* private mode */ }
+    const applyBuilder = () => {
+      form.classList.toggle('is-builder', builderToggle.checked);
+      input.placeholder = builderToggle.checked ? 'Describe the change to make to the website…' : 'Message Assistant…';
+      try { window.sessionStorage.setItem('onslo-builder', builderToggle.checked ? '1' : '0'); } catch (error) { /* private mode */ }
+    };
+    builderToggle.addEventListener('change', applyBuilder);
+    applyBuilder();
+  }
   function startThinking(prompt, sentFiles) {
     const topic = prompt.trim().replace(/\s+/g, ' ');
     const short = topic.length > 48 ? topic.slice(0, 48) + '…' : topic;
     const steps = [];
+    if (builderToggle && builderToggle.checked) {
+      steps.push('Looking through the website code…', 'Reading the files involved…', 'Planning the change…', 'Drafting the changes…', 'Checking the edits…', 'Still working: big changes can take a few minutes…');
+    }
     sentFiles.forEach((file) => {
       const kind = kindOf(file);
       steps.push(kind === 'image' ? 'Looking at ' + file.name + '…' : (kind === 'video' ? 'Checking the video ' + file.name + '…' : 'Reading ' + file.name + '…'));
     });
-    if (/\b(picture|image|draw|illustrat|logo|poster)\b/i.test(topic)) {
+    if (steps.length) {
+      // Website builder steps are already set.
+    } else if (/\b(picture|image|draw|illustrat|logo|poster)\b/i.test(topic)) {
       steps.push('Planning the picture…', 'Creating the picture… this can take a moment');
     } else if (/\b(email|letter|post|caption|message|tweet)\b/i.test(topic)) {
       steps.push('Understanding what you need…', 'Drafting your text…', 'Polishing the wording…');
@@ -300,7 +316,7 @@
     thinkingTimer = setInterval(() => {
       index = Math.min(index + 1, steps.length - 1);
       thinkingText.textContent = steps[index];
-    }, 2600);
+    }, builderToggle && builderToggle.checked ? 9000 : 2600);
     thinking.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
   function stopThinking() {

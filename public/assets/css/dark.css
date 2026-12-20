@@ -1374,6 +1374,19 @@ html[data-theme="dark"] .term-lock-icon { fill: none; stroke: currentColor; colo
 html[data-theme="dark"] .term-locked p { color: var(--muted); }
 html[data-theme="dark"] .term-command { border: 1px solid #333842; background: #1a1a1a; color: var(--ink); }
 html[data-theme="dark"] .term-command:hover { border-color: #93c5fd; background: #172b45; }
+html[data-theme="dark"] .ai-builder-toggle { border: 1px solid #363b41; color: #9aa4b2; }
+html[data-theme="dark"] .ai-builder-toggle:has(input:checked) { border-color: #f59e0b; background: #453c17; color: #f3a97d; }
+html[data-theme="dark"] .ai-composer.is-builder { border-color: #f59e0b !important; box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.133) !important; }
+html[data-theme="dark"] .ai-builder .ai-card-kind { background: #453c17; color: #f8af77; }
+html[data-theme="dark"] .ai-builder-file { border-top: 1px solid #313940; }
+html[data-theme="dark"] .ai-builder-file summary small { color: var(--muted); }
+html[data-theme="dark"] .ai-builder-new { background: #174527; color: #8ae5ad; }
+html[data-theme="dark"] .ai-builder-edit { background: #172b45; color: #859dea; }
+html[data-theme="dark"] .ai-builder-delete { background: #451717; color: #ea8686; }
+html[data-theme="dark"] .ai-diff { background: #1b294b; color: #cbd5e1; }
+html[data-theme="dark"] .ai-diff-add { background: rgba(20, 83, 45, 0.4); color: #bbf7d0; }
+html[data-theme="dark"] .ai-diff-del { background: rgba(127, 29, 29, 0.4); color: #fecaca; }
+html[data-theme="dark"] .ai-builder-summary { border: 1px solid #3a3c40; }
 
 html[data-theme="dark"] {
     color-scheme: dark;

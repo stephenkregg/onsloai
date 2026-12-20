@@ -172,6 +172,7 @@ $router->get('/assistant/file', [$assistant, 'file']);
 $router->get('/assistant/download', [$assistant, 'download']);
 $router->post('/assistant/share', [$assistant, 'share']);
 $router->post('/assistant/action', [$assistant, 'action']);
+$router->post('/assistant/builder', [$assistant, 'builder']);
 $router->post('/assistant/feedback', [$assistant, 'feedback']);
 $router->post('/assistant/unshare', [$assistant, 'unshare']);
 $router->get('/shared', [$assistant, 'shared']);

@@ -42,7 +42,7 @@ final class ClaudeChatService
      * @param list<array{role: string, content: string}> $history
      * @param array{blocks: list<array<string, mixed>>, notes: list<string>, tokens: int}|null $attachments
      */
-    public function reply(array $history, string $prompt, ?array $attachments = null, bool $formatted = false, ?AssistantToolbox $toolbox = null, bool $webSearch = false, string $extraSystem = ''): string
+    public function reply(array $history, string $prompt, ?array $attachments = null, bool $formatted = false, ?AssistantTools $toolbox = null, bool $webSearch = false, string $extraSystem = '', ?string $model = null, int $maxTokens = 0, int $maxRounds = 8, bool $replaceSystem = false): string
     {
         $credentials = $this->integrationConfigs->requiredCredentials('claude');
         if ($attachments !== null && $attachments['notes'] !== []) {
@@ -64,7 +64,9 @@ final class ClaudeChatService
         }
 
         $system = $formatted ? self::SYSTEM_PROMPT . "\n\n" . AssistantFormatter::INSTRUCTIONS : self::SYSTEM_PROMPT;
-        if ($extraSystem !== '') {
+        if ($replaceSystem) {
+            $system = $extraSystem;
+        } elseif ($extraSystem !== '') {
             $system .= "\n\n" . $extraSystem;
         }
         $tools = $toolbox !== null ? $toolbox->definitions() : [];
@@ -76,10 +78,10 @@ final class ClaudeChatService
         $content = '';
         $sources = [];
         try {
-            for ($round = 0; $round < 8; $round++) {
+            for ($round = 0; $round < max(1, $maxRounds); $round++) {
                 $payload = [
-                    'model' => self::model(),
-                    'max_tokens' => $formatted ? 4000 : 1000,
+                    'model' => $model ?? self::model(),
+                    'max_tokens' => $maxTokens > 0 ? $maxTokens : ($formatted ? 4000 : 1000),
                     'system' => $system,
                     'messages' => $messages,
                 ];
@@ -230,7 +232,7 @@ final class ClaudeChatService
                 'Content-Type: application/json',
             ],
             CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_TIMEOUT => 60,
+            CURLOPT_TIMEOUT => 300,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
