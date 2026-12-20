@@ -1003,7 +1003,7 @@ assertTrue(
         && preg_match('/title="Team [0-9]+\/[0-9]+"/', $sidebarHtml) === 1
         && !str_contains($sidebarHtml, 'data-nav-group')
         && !str_contains($sidebarHtml, 'data-nav-tree')
-        && str_contains($dashboardHtml, 'sidebar-create'),
+        && str_contains($dashboardHtml, 'class="sidebar-search"'),
     'Paid Hosts must see the Team link alongside the fixed, non-expandable workspace destinations.'
 );
 assertTrue(
