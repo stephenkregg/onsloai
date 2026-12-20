@@ -377,6 +377,13 @@ final class AuthController
         $pdo = app_db();
         (new SessionService($pdo))->start((int) $user['id']);
         $_SESSION['_usage_check_on_sign_in'] = true; // the first page shows any 80%+ usage warning
+        try {
+            $savedTheme = (new \App\Services\AccountProfileService($pdo, dirname(__DIR__, 3)))->preferences((int) $user['id'])['theme'] ?? null;
+            if (in_array($savedTheme, ['dark', 'light'], true)) {
+                AccountController::setThemeCookie($savedTheme); // the theme chosen in Settings → Account follows them to new devices
+            }
+        } catch (\Throwable) {
+        }
         (new SecurityEventService($pdo))->log((int) $user['id'], 'login.success', SecurityEventService::deviceLabel(SecurityEventService::userAgent()));
         redirect($this->postAuthPath());
     }

@@ -67,7 +67,7 @@ if ($navigation !== null) {
         in_array($currentPath, ['/apps', '/appzone'], true) => 'apps',
         $currentPath === '/appzone/app' && (int) ($appWindowMode ?? 1) === 2 => 'apps',
         $currentPath === '/help' || str_starts_with($currentPath, '/help/') => 'help',
-        in_array($currentPath, ['/settings', '/billing', '/profile', '/upgrade'], true) || str_starts_with($currentPath, '/account/') => 'settings',
+        in_array($currentPath, ['/settings', '/billing', '/profile', '/upgrade', '/account'], true) || str_starts_with($currentPath, '/account/') => 'settings',
         $currentPath === '/team' => 'team',
         $currentPath === '/wordbase' => 'wordbase',
         $currentPath === '/spreadsheets' => 'spreadsheets',
@@ -109,7 +109,7 @@ if ($navigation !== null) {
         'settings' => ['label' => 'Settings', 'icon' => 'gear', 'links' => [
             ['label' => 'Workspace settings', 'href' => '/settings', 'icon' => 'gear'],
             ['label' => 'Billing', 'href' => '/billing', 'icon' => 'billing'],
-            ['label' => 'Account profile', 'href' => '/profile', 'icon' => 'users'],
+            ['label' => 'Account', 'href' => '/account', 'icon' => 'users'],
             ['label' => 'Security', 'href' => '/account/security', 'icon' => 'lock'],
         ]],
         'team' => ['label' => 'Team', 'icon' => 'team', 'links' => [
@@ -217,7 +217,7 @@ if ($navigation !== null) {
                     <?= $navRow('/settings', 'Settings', 'gear', null, null, $isActive('/settings')) ?>
             </nav>
             <div class="sidebar-footer">
-                <span class="avatar" title="<?= e($user['first_name'] . ' ' . $user['last_name']) ?>"><?= e(mb_strtoupper(mb_substr($user['first_name'], 0, 1))) ?></span>
+                <a href="/account" class="sidebar-account-link" title="Account"><?= user_avatar((int) $user['id'], $user['first_name'] . ' ' . $user['last_name']) ?></a>
                 <div class="account-name">
                     <strong><?= e($user['first_name'] . ' ' . $user['last_name']) ?></strong>
                     <span><?= e($user['email']) ?></span>

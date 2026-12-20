@@ -29,6 +29,12 @@ final class MailService
         if ($apiKey === '' || $from === '' || !function_exists('curl_init')) {
             return 'email not set up';
         }
+        if (\App\Support\Env::get('MAIL_DRIVER', '') === 'log') {
+            // Tests and local copies: record the email instead of sending it.
+            error_log('MAIL to=' . $to . ' subject=' . $subject);
+
+            return 'sent';
+        }
         $curl = curl_init('https://api.resend.com/emails');
         if ($curl === false) {
             return 'failed: could not start the request';

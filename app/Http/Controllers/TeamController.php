@@ -186,6 +186,7 @@ final class TeamController
         $this->withMember($user, function (array $member, TeamService $teams) use ($user, $role): string {
             Gate::authorize($user, 'team.member.role', $member, $role);
             $teams->setMemberRole((int) $user['id'], $member['team_id'], $member['user_id'], $role);
+            $this->tellMember($member['user_id'], 'Your team role changed', 'Your role on your ONSLO AI team is now ' . \App\Auth\Policies\TeamPolicy::ROLES[$role] . '.');
 
             return 'Role changed to ' . \App\Auth\Policies\TeamPolicy::ROLES[$role] . '.';
         });
@@ -202,6 +203,8 @@ final class TeamController
         $this->withMember($user, function (array $member, TeamService $teams) use ($user, $suspend): string {
             Gate::authorize($user, 'team.member.manage', $member);
             $teams->setSuspended((int) $user['id'], $member['team_id'], $member['user_id'], $suspend);
+            $this->tellMember($member['user_id'], $suspend ? 'Your team access is paused' : 'Your team access is back',
+                $suspend ? 'Your Host paused your access to their team\'s drives, calendars and messages.' : 'Your Host resumed your access to their team.');
 
             return $suspend ? 'Access suspended. They can\'t open your drives, calendars or messages until you resume them.' : 'Access resumed.';
         });
@@ -216,6 +219,7 @@ final class TeamController
         $this->withMember($user, function (array $member, TeamService $teams) use ($user): string {
             Gate::authorize($user, 'team.member.manage', $member);
             $teams->removeMember((int) $user['id'], $member['team_id'], $member['user_id']);
+            $this->tellMember($member['user_id'], 'You were removed from a team', 'You are no longer on your ONSLO AI team, and its shared drives and calendars are no longer available to you. Your own account and files are unchanged.');
 
             return 'Member removed, along with their access to your drives and calendars.';
         });
@@ -240,6 +244,11 @@ final class TeamController
             set_flash_message('error', $exception->getMessage());
         }
         redirect('/team');
+    }
+
+    private function tellMember(int $memberId, string $subject, string $body): void
+    {
+        (new \App\Services\AccountProfileService(app_db(), dirname(__DIR__, 3)))->notify($memberId, 'notify_team_email', $subject, $body);
     }
 
     /** Hosts act for themselves; Team Managers act on behalf of their Host. */

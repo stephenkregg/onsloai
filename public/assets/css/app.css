@@ -1819,6 +1819,20 @@ html[data-theme="light"] .theme-toggle .theme-icon-moon { display: block; }
 .billing-plan-card.is-best-value { position: relative; border: 2px solid #ea7a1a; box-shadow: 0 6px 20px rgba(234, 122, 26, .18); }
 .best-value-badge { display: inline-flex; align-items: center; gap: 5px; width: fit-content; padding: 3px 10px 3px 7px; border-radius: 999px; background: #ea7a1a; color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .02em; }
 .best-value-badge .nav-icon { width: 14px; height: 14px; }
+.admin-panel.plan-panel.account-summary { display: flex; align-items: center; justify-content: flex-start; gap: 18px; }
+.account-summary h2 { margin: 0; }
+.account-summary p { margin: 2px 0; }
+.account-picture-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 12px; }
+.account-name-form { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); max-width: 640px; align-items: end; }
+.security-form .confirm-label { display: flex; align-items: flex-start; gap: 10px; font-weight: 500; color: var(--ink); font-size: 14px; }
+.security-form .confirm-label input { width: auto; margin-top: 3px; flex: none; }
+.security-form:has(.account-fieldset) { max-width: 720px; }
+.account-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.account-fieldset legend { font-size: 13px; font-weight: 700; color: var(--ink); margin-bottom: 6px; }
+.avatar-picture { object-fit: cover; border-radius: 50%; padding: 0; }
+.avatar-lg { width: 72px; height: 72px; font-size: 26px; }
+img.avatar-lg { width: 72px; height: 72px; }
+.sidebar-account-link { display: inline-flex; text-decoration: none; }
 .settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .pin-input { width: 72px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; text-align: center; letter-spacing: .25em; }
 body.offline-page { min-height: 100vh; display: grid; place-items: center; margin: 0; background: #f6f7f9; }

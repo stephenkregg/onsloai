@@ -119,3 +119,18 @@ DROP TABLE addon_subscriptions;
 DROP TABLE addon_packs;
 DELETE FROM schema_migrations WHERE migration = '039_addon_packs.php';
 ```
+
+## Phase 4 — Account page (`040_account_profile.php`)
+
+Adds `users.avatar_updated_at`. Pictures are stored as `var/avatars/<user id>.jpg` (inside `var/`, so deploys never
+touch them). Theme and notification choices live in the existing `user_preferences` JSON
+(`theme`, `notify_usage_email`, `notify_team_email`, `usage_emailed_level`). Email changes use `account_tokens`
+with purpose `change_email`. `/profile` now redirects to `/account`.
+
+Rolling back the code is enough. To remove the schema (back up first):
+
+```sql
+ALTER TABLE users DROP COLUMN avatar_updated_at;
+DELETE FROM schema_migrations WHERE migration = '040_account_profile.php';
+```
+and delete the `var/avatars/` folder.
