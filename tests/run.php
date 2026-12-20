@@ -998,7 +998,8 @@ $sidebarItems = array_map(
 assertTrue(
     $sidebarHtml !== ''
         && !in_array(false, $sidebarItems, true)
-        && substr_count($sidebarHtml, 'class="nav-link') === 9
+        && substr_count($sidebarHtml, 'class="nav-link') === 6
+        && str_contains($sidebarHtml, 'class="sidebar-upgrade-button') && preg_match_all('/class="sidebar-icon-link[ "]/', $sidebarHtml) === 2
         && preg_match('/title="Team [0-9]+\/[0-9]+"/', $sidebarHtml) === 1
         && !str_contains($sidebarHtml, 'data-nav-group')
         && !str_contains($sidebarHtml, 'data-nav-tree')

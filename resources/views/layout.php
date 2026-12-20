@@ -208,13 +208,15 @@ if ($navigation !== null) {
                     <?= $navRow('/storage', 'Storage', 'storage', null, null, $isActive('/storage')) ?>
                     <?= $item('team') ?>
                     <?php if (!$user['is_admin']): ?>
-                        <?= $navRow('/upgrade', 'Upgrade', 'star', null, null, $isActive('/upgrade')) ?>
+                        <a class="sidebar-upgrade-button<?= $isActive('/upgrade') ? ' active' : '' ?>" href="/upgrade" title="Upgrade"<?= $isActive('/upgrade') ? ' aria-current="page"' : '' ?>><?= $icon('star') ?><span class="nav-text">Upgrade</span></a>
                     <?php endif; ?>
                     <?php if ($user['is_admin']): ?>
-                        <?= $navRow('/admin', 'Super Admin', 'lock', null, null, $isActive('/admin')) ?>
+                        <?= $navRow('/admin', 'Admin', 'lock', null, null, $isActive('/admin')) ?>
                     <?php endif; ?>
-                    <?= $navRow('/help', 'Help', 'help', null, null, $isActive('/help')) ?>
-                    <?= $navRow('/settings', 'Settings', 'gear', null, null, $isActive('/settings')) ?>
+                    <div class="sidebar-icon-links">
+                        <a class="sidebar-icon-link<?= $isActive('/help') ? ' active' : '' ?>" href="/help" title="Help" aria-label="Help"<?= $isActive('/help') ? ' aria-current="page"' : '' ?>><?= $icon('help') ?></a>
+                        <a class="sidebar-icon-link<?= $isActive('/settings') ? ' active' : '' ?>" href="/settings" title="Settings" aria-label="Settings"<?= $isActive('/settings') ? ' aria-current="page"' : '' ?>><?= $icon('gear') ?></a>
+                    </div>
             </nav>
             <div class="sidebar-footer">
                 <a href="/account" class="sidebar-account-link" title="Account"><?= user_avatar((int) $user['id'], $user['first_name'] . ' ' . $user['last_name']) ?></a>

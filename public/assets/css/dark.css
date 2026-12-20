@@ -808,6 +808,11 @@ html[data-theme="dark"] .security-form .confirm-label { color: var(--ink); }
 html[data-theme="dark"] .account-fieldset { border: 0; }
 html[data-theme="dark"] .account-fieldset legend { color: var(--ink); }
 html[data-theme="dark"] .sidebar-account-link { text-decoration: none; }
+html[data-theme="dark"] .sidebar-upgrade-button { background: #ea7a1a; color: #ffffff; text-decoration: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+html[data-theme="dark"] .sidebar-upgrade-button:hover, html[data-theme="dark"] .sidebar-upgrade-button.active { background: #c96410; color: #ffffff; }
+html[data-theme="dark"] .sidebar-upgrade-button .nav-icon { color: #ffffff; }
+html[data-theme="dark"] .sidebar-icon-link { color: var(--muted); text-decoration: none; }
+html[data-theme="dark"] .sidebar-icon-link:hover, html[data-theme="dark"] .sidebar-icon-link.active { background: #242424; color: var(--ink); }
 html[data-theme="dark"] .pin-input { border: 1px solid var(--line); }
 html[data-theme="dark"] body.offline-page { background: #181c24; }
 html[data-theme="dark"] .offline-card { border: 1px solid #333842; background: #1a1a1a; }

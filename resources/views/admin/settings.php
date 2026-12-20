@@ -1,8 +1,6 @@
 <section class="page-heading">
     <div>
-        <p class="eyebrow">SUPER ADMIN</p>
         <h1>Settings</h1>
-        <p class="page-subtitle">Every Super Admin setting, grouped by area.</p>
     </div>
 </section>
 
