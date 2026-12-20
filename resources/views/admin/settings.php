@@ -323,21 +323,21 @@
             <p><strong>Update</strong> publishes the newest version on GitHub. <strong>Receive Claude</strong> first merges the edits Claude made in chat (GitHub branches named <code>claude/…</code>), then publishes them.</p>
             <?php if ($info['can_update']): ?>
                 <div class="settings-actions">
-                    <form class="site-action" method="post" action="/admin/receive-claude" data-pin data-confirm="Merge the edits Claude made in chat into the website and publish them?">
+                    <form class="site-action" method="post" action="/admin/receive-claude" data-confirm="Merge the edits Claude made in chat into the website and publish them?">
                         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                         <input type="hidden" name="return" value="updates">
-                        <button class="button button-grey" type="submit">Receive Claude</button>
+                        <button class="button button-orange" type="submit">Receive Claude</button>
                     </form>
                     <form class="site-action" method="post" action="/admin/update" data-pin data-confirm="Update the website with the newest version from GitHub?">
                         <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                         <input type="hidden" name="return" value="updates">
-                        <button class="button button-orange" type="submit">Update</button>
+                        <button class="button button-green" type="submit">Update</button>
                     </form>
                 </div>
             <?php else: ?>
                 <div class="settings-actions">
-                    <button class="button button-grey" type="button" disabled>Receive Claude</button>
-                    <button class="button button-orange" type="button" disabled>Update</button>
+                    <button class="button button-orange" type="button" disabled>Receive Claude</button>
+                    <button class="button button-green" type="button" disabled>Update</button>
                 </div>
                 <p class="field-hint">Both need <code>GITHUB_DEPLOY_TOKEN</code> in the server <code>.env</code>: a GitHub token for the onsloai repository with "Actions: Read and write" and "Contents: Read and write".</p>
             <?php endif; ?>
@@ -376,7 +376,7 @@
                 </form>
             <?php endif; ?>
             <?php if (!$pinIsSet): ?>
-                <p class="field-hint">Update, Receive Claude and Extract ask for your Admin PIN. Create it on the <a href="/admin?section=terminal">Terminal</a> page first.</p>
+                <p class="field-hint">Update and Extract ask for your Admin PIN. Create it on the <a href="/admin?section=terminal">Terminal</a> page first.</p>
             <?php endif; ?>
         </div>
     </section>

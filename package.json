@@ -2,7 +2,7 @@
   "name": "garwinai-platform-assets",
   "private": true,
   "scripts": {
-    "build": "node scripts/build-assets.js"
+    "build": "node scripts/build-assets.js && node scripts/build-dark-css.js"
   },
   "devDependencies": {
     "bootstrap": "5.3.9"

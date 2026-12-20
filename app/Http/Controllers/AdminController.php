@@ -541,7 +541,6 @@ final class AdminController
             return;
         }
         try {
-            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
             $result = (new \App\Services\SiteStatusService(app_db(), dirname(__DIR__, 3)))->receiveClaude();
             $merged = $result['merged'];
             $this->auditSafely((int) $admin['id'], 'site.receive_claude', $merged === []
