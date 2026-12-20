@@ -4,6 +4,18 @@
  * @var array<int, list<array<string, mixed>>> $attachments
  */
 $fileUrl = static fn (int $id): string => '/assistant/file?id=' . $id;
+$feedback = [];
+try {
+    $ids = array_map(static fn (array $m): int => (int) $m['id'], $messages);
+    if ($ids !== []) {
+        $feedbackRows = app_db()->prepare('SELECT message_id, rating FROM ai_feedback WHERE user_id = :user_id AND message_id IN (' . implode(',', $ids) . ')');
+        $feedbackRows->execute(['user_id' => (int) (current_user()['id'] ?? 0)]);
+        foreach ($feedbackRows->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $feedback[(int) $row['message_id']] = $row['rating'];
+        }
+    }
+} catch (\PDOException) {
+}
 $publicView = false;
 ?>
 <?php foreach ($messages as $message): ?>
@@ -31,6 +43,10 @@ $publicView = false;
             <?php require __DIR__ . '/answer.php'; ?>
             <div class="ai-answer-tools">
                 <button class="ai-tool" type="button" data-copy-answer title="Copy"><?= icon_svg('copy', 'ai-tool-icon') ?><span>Copy</span></button>
+                <button class="ai-tool" type="button" data-read-aloud title="Read aloud" aria-pressed="false"><?= icon_svg('speaker', 'ai-tool-icon') ?><span>Listen</span></button>
+                <?php $rating = $feedback[(int) $message['id']] ?? ''; ?>
+                <button class="ai-tool ai-thumb<?= $rating === 'up' ? ' is-on' : '' ?>" type="button" data-feedback="up" title="Good answer" aria-pressed="<?= $rating === 'up' ? 'true' : 'false' ?>"><?= icon_svg('thumb-up', 'ai-tool-icon') ?></button>
+                <button class="ai-tool ai-thumb<?= $rating === 'down' ? ' is-on' : '' ?>" type="button" data-feedback="down" title="Bad answer" aria-pressed="<?= $rating === 'down' ? 'true' : 'false' ?>"><?= icon_svg('thumb-down', 'ai-tool-icon') ?></button>
                 <a class="ai-tool" href="/assistant/download?message=<?= (int) $message['id'] ?>&amp;format=txt" title="Download"><?= icon_svg('download', 'ai-tool-icon') ?><span>Download</span></a>
                 <div class="ai-share">
                     <button class="ai-tool" type="button" data-share-toggle aria-expanded="false" title="Share"><?= icon_svg('share', 'ai-tool-icon') ?><span>Share</span></button>

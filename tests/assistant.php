@@ -97,7 +97,6 @@ $tokensBefore = $budget->status($assistantUser);
 $picture = $pictureMaker->create($assistantUser, 'A tiny dot');
 assertTrue($picture['kind'] === 'generated' && $picture['mime'] === 'image/png' && $picture['prompt'] === 'A tiny dot', 'Created pictures must be saved for the member.');
 assertTrue($budget->status($assistantUser) != $tokensBefore, 'Created pictures must use AI tokens.');
-putenv('APP_KEY');
 foreach ([$png, $notes, $fake] as $temporary) {
     @unlink($temporary);
 }
@@ -131,3 +130,89 @@ assertTrue($blocked && $projectService->find($assistantUser, $projectId)['name']
 $projectService->delete($assistantUser, $projectId);
 $kept = $pdo->query('SELECT project_id FROM ai_conversations WHERE id = ' . $projectChat)->fetch(PDO::FETCH_ASSOC);
 assertTrue($kept !== false && $kept['project_id'] === null && $projectService->find($assistantUser, $projectId) === null, 'Deleting a project keeps its chats.');
+
+// Assistant actions: a fixed server-side list, the member's own data only, confirmations before changes.
+$teamHost = null;
+$teamMate = null;
+$teamsForTest = new App\Services\TeamService($pdo);
+foreach ($pdo->query('SELECT DISTINCT user_id FROM team_members ORDER BY user_id')->fetchAll(PDO::FETCH_COLUMN) as $candidate) {
+    $mates = $teamsForTest->membersForUser((int) $candidate);
+    if ($mates !== [] && $teamsForTest->activeTeamHostIdForUser((int) $candidate) !== null) {
+        $teamHost = (int) $candidate;
+        $teamMate = $mates[0];
+        break;
+    }
+}
+assertTrue($teamHost !== null, 'The test database needs a team for the Assistant action tests.');
+$now = gmdate('Y-m-d H:i:s');
+$pdo->prepare("INSERT INTO user_calendars (owner_user_id, team_id, name, name_confirmed, created_at, updated_at) VALUES (:id, NULL, 'Assistant test', 1, :now, :now)")
+    ->execute(['id' => $teamHost, 'now' => $now]);
+$testCalendar = (int) $pdo->lastInsertId();
+$toolbox = new App\Services\AssistantToolbox($pdo, $teamHost);
+$toolNames = array_column($toolbox->definitions(), 'name');
+assertTrue(
+    $toolNames === ['calendar_list_calendars', 'calendar_list_events', 'calendar_create_event', 'calendar_update_event', 'calendar_delete_event', 'contacts_find', 'messenger_search', 'messenger_read', 'messenger_send'],
+    'The Assistant may only use the approved list of actions.'
+);
+assertTrue(str_contains($toolbox->run('run_shell', ['command' => 'rm -rf /']), 'not available') && str_contains($toolbox->run('read_file', ['path' => '.env']), 'not available'), 'Anything outside the list must be refused.');
+$created = json_decode($toolbox->run('calendar_create_event', ['title' => 'Team sync', 'starts_at' => '2031-03-04T14:00', 'calendar_id' => $testCalendar, 'repeat' => 'weekly', 'repeat_count' => 3]), true);
+assertTrue(count($created['created'] ?? []) === 3 && $created['created'][2]['starts_at'] === '2031-03-18 14:00', 'The Assistant must create events, including weekly repeats.');
+$clash = json_decode($toolbox->run('calendar_create_event', ['title' => 'Dentist', 'starts_at' => '2031-03-04T14:30', 'calendar_id' => $testCalendar]), true);
+assertTrue(($clash['clashes_with'][0]['title'] ?? '') === 'Team sync', 'The Assistant must report scheduling clashes.');
+$listed = json_decode($toolbox->run('calendar_list_events', ['from_date' => '2031-03-01', 'to_date' => '2031-03-31']), true);
+assertTrue(count($listed['events']) === 4, 'The Assistant must list the member\'s events.');
+$firstEvent = (int) $created['created'][0]['id'];
+$outsiderBox = new App\Services\AssistantToolbox($pdo, (int) $teamMate['id']);
+assertTrue(str_contains($outsiderBox->run('calendar_delete_event', ['event_id' => $firstEvent]), 'not available'), 'Another member cannot touch this calendar through the Assistant.');
+$toolbox->run('calendar_delete_event', ['event_id' => $firstEvent]);
+$deleteAction = $toolbox->pendingActions()[0];
+assertTrue((int) $pdo->query('SELECT COUNT(*) FROM calendar_events WHERE id = ' . $firstEvent)->fetchColumn() === 1, 'Cancelling an event must wait for the member to confirm.');
+$refusedConfirm = false;
+try {
+    $outsiderBox->confirm($deleteAction);
+} catch (InvalidArgumentException) {
+    $refusedConfirm = true;
+}
+assertTrue($refusedConfirm, 'Only the member who asked can confirm an action.');
+$toolbox->confirm($deleteAction);
+assertTrue((int) $pdo->query('SELECT COUNT(*) FROM calendar_events WHERE id = ' . $firstEvent)->fetchColumn() === 0, 'A confirmed cancellation must delete the event.');
+$again = false;
+try {
+    $toolbox->confirm($deleteAction);
+} catch (InvalidArgumentException) {
+    $again = true;
+}
+assertTrue($again, 'An action can only be confirmed once.');
+$second = (int) $created['created'][1]['id'];
+$toolbox->run('calendar_update_event', ['event_id' => $second, 'starts_at' => '2031-03-12T09:00']);
+$toolbox->confirm($toolbox->pendingActions()[1]);
+$moved = $pdo->query('SELECT starts_at, ends_at FROM calendar_events WHERE id = ' . $second)->fetch(PDO::FETCH_ASSOC);
+assertTrue(str_starts_with($moved['starts_at'], '2031-03-12 09:00') && str_starts_with($moved['ends_at'], '2031-03-12 10:00'), 'A confirmed change must move the event and keep its length.');
+
+$found = json_decode($toolbox->run('contacts_find', ['name' => $teamMate['first_name']]), true);
+assertTrue(in_array($teamMate['email'], array_column($found['people'], 'email'), true), 'The Assistant must find team members.');
+$messagesBefore = (int) $pdo->query('SELECT COUNT(*) FROM messages')->fetchColumn();
+$toolbox->run('messenger_send', ['to' => $teamMate['email'], 'subject' => 'Running late', 'body' => 'I will be 10 minutes late.']);
+assertTrue((int) $pdo->query('SELECT COUNT(*) FROM messages')->fetchColumn() === $messagesBefore, 'Messages must not be sent before the member presses Send.');
+$toolbox->confirm($toolbox->pendingActions()[2]);
+assertTrue((int) $pdo->query('SELECT COUNT(*) FROM messages')->fetchColumn() === $messagesBefore + 1, 'Pressing Send must send the message.');
+$search = json_decode($toolbox->run('messenger_search', ['query' => 'late']), true);
+assertTrue(($search['messages'][0]['subject'] ?? '') === 'Running late', 'The Assistant must search the member\'s own messages.');
+$strangerId = (int) $pdo->query('SELECT id FROM users WHERE id NOT IN (' . $teamHost . ',' . (int) $teamMate['id'] . ') ORDER BY id LIMIT 1')->fetchColumn();
+$strangerBox = new App\Services\AssistantToolbox($pdo, $strangerId);
+assertTrue(str_contains($strangerBox->run('messenger_read', ['message_id' => (int) $search['messages'][0]['id']]), 'not available'), 'Members can never read other members\' messages through the Assistant.');
+
+// The Claude loop runs actions, then answers; web search sources are listed.
+$rounds = 0;
+$loopClaude = new App\Services\ClaudeChatService($integrations, static function (string $key, array $payload) use (&$rounds): array {
+    $rounds++;
+    if ($rounds === 1) {
+        return ['status' => 200, 'body' => json_encode(['stop_reason' => 'tool_use', 'content' => [['type' => 'tool_use', 'id' => 't1', 'name' => 'calendar_list_events', 'input' => ['from_date' => '2031-03-01', 'to_date' => '2031-03-31']]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5]])];
+    }
+    $toolResult = $payload['messages'][count($payload['messages']) - 1]['content'][0]['content'] ?? '';
+
+    return ['status' => 200, 'body' => json_encode(['stop_reason' => 'end_turn', 'content' => [['type' => 'text', 'text' => str_contains($toolResult, 'Team sync') ? 'You have Team sync.' : 'Nothing found.', 'citations' => [['url' => 'https://example.com/a', 'title' => 'Example']]]], 'usage' => ['input_tokens' => 10, 'output_tokens' => 5, 'server_tool_use' => ['web_search_requests' => 1]]])];
+});
+$loopReply = $loopClaude->reply([], 'What do I have in March 2031?', null, true, $toolbox, true);
+assertTrue(str_starts_with($loopReply, 'You have Team sync.') && str_contains($loopReply, '[Example](https://example.com/a)') && $loopClaude->lastSearches === 1, 'The Assistant must use actions, then answer with its sources.');
+putenv('APP_KEY');

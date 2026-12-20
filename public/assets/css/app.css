@@ -3050,3 +3050,18 @@ button.my-apps-action { border: 0; background: transparent; cursor: pointer; pad
 .assistant-query-more:hover { background: #dcdde0; color: #111827; }
 @media (pointer: coarse) { .assistant-query-more { opacity: 1; } }
 .assistant-project .icon-tile { flex: none; width: 21px; height: 21px; min-width: 0; padding: 0; }
+
+/* Assistant action cards, thumbs, listen */
+.ai-action .ai-card-kind { background: #ecfdf5; color: #047857; }
+.ai-action-details { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; padding: 10px 14px 0; font-size: 13px; }
+.ai-action-details dt { color: var(--muted); }
+.ai-action-details dd { margin: 0; }
+.ai-action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid #eef0f2; }
+.ai-action-bar .button { min-height: 34px; }
+.ai-action-note { color: var(--muted); font-size: 12px; }
+.ai-action-result { font-size: 13px; font-weight: 600; }
+.ai-action-done .ai-action-result { color: #047857; }
+.ai-action-failed .ai-action-result { color: #b91c1c; }
+.ai-action-cancelled .ai-action-result { color: var(--muted); }
+.ai-tool.is-on { background: #eef4ff; color: #1d4ed8; }
+.ai-thumb { padding: 5px 7px; }

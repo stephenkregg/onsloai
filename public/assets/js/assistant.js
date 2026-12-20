@@ -285,6 +285,12 @@
       steps.push('Understanding what you need…', 'Drafting your text…', 'Polishing the wording…');
     } else if (/\b(report|essay|document|plan|article|resume|summar)/i.test(topic)) {
       steps.push('Reading your request…', 'Outlining the document…', 'Writing it up…');
+    } else if (/\b(calendar|meeting|appointment|schedule|remind|tomorrow|next week)\b/i.test(topic)) {
+      steps.push('Checking your calendar…', 'Working out the dates…', 'Getting it ready…');
+    } else if (/\b(message|messenger|tell|reply|send)\b/i.test(topic)) {
+      steps.push('Looking through your messages…', 'Preparing the message…', 'Almost ready…');
+    } else if (/\b(latest|news|today|current|price|research|compare|find|search|who is|best)\b/i.test(topic)) {
+      steps.push('Searching the web…', 'Reading sources…', 'Comparing what I found…', 'Writing the answer with sources…');
     } else {
       steps.push(short ? 'Thinking about “' + short + '”…' : 'Thinking…', 'Putting the answer together…', 'Almost there…');
     }
@@ -461,6 +467,80 @@
     } catch (error) {
       if (error && error.name !== 'AbortError') { toast(error.message || 'Sharing did not work. Please try again.'); }
     }
+  });
+
+  // ---- action cards (Send / Confirm / Cancel) --------------------------------------------
+  root.addEventListener('click', async (event) => {
+    const decision = event.target.closest('[data-action-decision]');
+    if (!decision) { return; }
+    const card = decision.closest('[data-action-card]');
+    card.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+    const body = new FormData();
+    body.append('_token', csrf);
+    body.append('action_id', card.dataset.actionId);
+    body.append('decision', decision.dataset.actionDecision);
+    try {
+      const response = await fetch('/assistant/action', { method: 'POST', body, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      const result = await response.json();
+      if (result.html) { card.outerHTML = result.html; }
+      toast(result.ok ? (decision.dataset.actionDecision === 'confirm' ? 'Done.' : 'Cancelled. Nothing was changed.') : (result.error || 'That did not work.'));
+    } catch (error) {
+      card.querySelectorAll('button').forEach((button) => { button.disabled = false; });
+      toast('Could not reach ONSLO. Check your connection and try again.');
+    }
+  });
+
+  // ---- thumbs up / down ------------------------------------------------------------------
+  root.addEventListener('click', async (event) => {
+    const thumb = event.target.closest('[data-feedback]');
+    if (!thumb) { return; }
+    const tools = thumb.closest('.ai-answer-tools');
+    const messageId = thumb.closest('.assistant-message').querySelector('[data-answer]').dataset.messageId;
+    const rating = thumb.classList.contains('is-on') ? 'none' : thumb.dataset.feedback;
+    tools.querySelectorAll('[data-feedback]').forEach((button) => {
+      const on = button.dataset.feedback === rating;
+      button.classList.toggle('is-on', on);
+      button.setAttribute('aria-pressed', String(on));
+    });
+    const body = new FormData();
+    body.append('_token', csrf);
+    body.append('message_id', messageId);
+    body.append('rating', rating);
+    fetch('/assistant/feedback', { method: 'POST', body, credentials: 'same-origin' }).catch(() => {});
+    if (rating !== 'none') { toast('Thanks for the feedback.'); }
+  });
+
+  // ---- read aloud ------------------------------------------------------------------------
+  let speakingButton = null;
+  root.addEventListener('click', (event) => {
+    const listen = event.target.closest('[data-read-aloud]');
+    if (!listen) { return; }
+    if (!('speechSynthesis' in window)) {
+      toast('Reading aloud is not available in this browser.');
+      return;
+    }
+    const stopping = speakingButton === listen;
+    window.speechSynthesis.cancel();
+    if (speakingButton) {
+      speakingButton.classList.remove('is-on');
+      speakingButton.setAttribute('aria-pressed', 'false');
+      speakingButton = null;
+    }
+    if (stopping) { return; }
+    const answer = listen.closest('.assistant-message').querySelector('[data-answer]');
+    const clone = answer.cloneNode(true);
+    clone.querySelectorAll('.ai-code, [data-action-card] .ai-action-bar, button').forEach((node) => node.remove());
+    const utterance = new SpeechSynthesisUtterance(clone.innerText.replace(/\s+/g, ' ').trim().slice(0, 32000));
+    utterance.lang = document.documentElement.lang || navigator.language || 'en-US';
+    utterance.onend = () => {
+      listen.classList.remove('is-on');
+      listen.setAttribute('aria-pressed', 'false');
+      speakingButton = null;
+    };
+    speakingButton = listen;
+    listen.classList.add('is-on');
+    listen.setAttribute('aria-pressed', 'true');
+    window.speechSynthesis.speak(utterance);
   });
 
   grow();

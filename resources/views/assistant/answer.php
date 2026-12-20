@@ -38,6 +38,15 @@ $downloadBase = $publicView ? '/shared?t=' . rawurlencode((string) ($shareToken 
                 <div class="ai-copy-plain" data-copy-source hidden><?= e($part['body']) ?></div>
                 <button class="ai-document-more" type="button" data-document-toggle>Show all</button>
             </section>
+        <?php elseif ($part['type'] === 'action' && !$publicView): ?>
+            <?php
+            $actionRow = app_db()->prepare('SELECT * FROM ai_pending_actions WHERE id = :id AND user_id = :user_id');
+            $actionRow->execute(['id' => $part['id'], 'user_id' => (int) (current_user()['id'] ?? 0)]);
+            $action = $actionRow->fetch(PDO::FETCH_ASSOC);
+            if (is_array($action)) {
+                require __DIR__ . '/action.php';
+            }
+            ?>
         <?php elseif ($part['type'] === 'image' && ($part['id'] ?? 0) > 0): ?>
             <figure class="ai-card ai-image">
                 <img src="<?= e($fileUrl((int) $part['id'])) ?>" alt="<?= e($part['prompt']) ?>" loading="lazy">

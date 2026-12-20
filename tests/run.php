@@ -153,6 +153,7 @@ assertTrue(
         '041_r2_storage_and_apps.php',
         '042_assistant_attachments.php',
         '043_assistant_projects.php',
+        '044_assistant_actions.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );

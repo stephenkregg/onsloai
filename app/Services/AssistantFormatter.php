@@ -28,7 +28,7 @@ TXT;
     public static function parts(string $content): array
     {
         $parts = [];
-        $pattern = '/<(paste|document)(?:\s+title="([^"]{0,200})")?\s*>(.*?)<\/\1>|<image(?:\s+id="(\d+)")?\s+prompt="([^"]{0,2000})"\s*\/?>/s';
+        $pattern = '/<(paste|document)(?:\s+title="([^"]{0,200})")?\s*>(.*?)<\/\1>|<image(?:\s+id="(\d+)")?\s+prompt="([^"]{0,2000})"\s*\/?>|<action\s+id="(\d+)"\s*\/>/s';
         $offset = 0;
         if (preg_match_all($pattern, $content, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) > 0) {
             foreach ($matches as $match) {
@@ -37,7 +37,9 @@ TXT;
                 if ($before !== '') {
                     $parts[] = ['type' => 'text', 'body' => $before];
                 }
-                if (($match[1][0] ?? '') !== '' && $match[1][1] !== -1) {
+                if (isset($match[6]) && $match[6][1] !== -1 && $match[6][0] !== '') {
+                    $parts[] = ['type' => 'action', 'id' => (int) $match[6][0]];
+                } elseif (($match[1][0] ?? '') !== '' && $match[1][1] !== -1) {
                     $parts[] = [
                         'type' => $match[1][0],
                         'title' => html_entity_decode(trim($match[2][0] ?? ''), ENT_QUOTES) ?: ($match[1][0] === 'paste' ? 'Ready to paste' : 'Document'),
@@ -69,6 +71,7 @@ TXT;
             $out[] = match ($part['type']) {
                 'paste', 'document' => ($part['title'] !== '' ? $part['title'] . "\n\n" : '') . $part['body'],
                 'image' => '[Picture: ' . $part['prompt'] . ']',
+                'action' => '',
                 default => $part['body'],
             };
         }
