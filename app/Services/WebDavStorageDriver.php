@@ -540,7 +540,12 @@ final class WebDavStorageDriver implements StorageDriver
 
     private function urlFor(array $path): string
     {
-        $encoded = array_map('rawurlencode', $path);
+        // A folder inside a folder ("Projects/Designs") becomes separate, separately encoded path segments.
+        $segments = [];
+        foreach ($path as $part) {
+            array_push($segments, ...explode('/', (string) $part));
+        }
+        $encoded = array_map('rawurlencode', $segments);
 
         return $this->url . ($encoded === [] ? '' : '/' . implode('/', $encoded));
     }
@@ -603,10 +608,7 @@ final class WebDavStorageDriver implements StorageDriver
 
     private function validateFolderName(string $folderName): void
     {
-        if (!preg_match('/\A[A-Za-z0-9 _-]{1,64}\z/', $folderName)
-            || $folderName === '.' || $folderName === '..') {
-            throw new RuntimeException('Folder names may contain letters, numbers, spaces, hyphens, and underscores only.');
-        }
+        \App\Support\FolderPath::assertValid($folderName);
     }
 
     private function validateFileName(string $fileName): void

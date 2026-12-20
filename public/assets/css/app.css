@@ -3184,3 +3184,12 @@ html[data-theme="dark"] body .app-shell.sidebar-collapsed .sidebar-brand img.log
 .module-pane-collapsed .module-pane-app-row { justify-content: center; }
 .module-pane-collapsed .module-pane-link { position: relative; }
 .module-pane-collapsed .module-pane-app-row { grid-template-columns: minmax(0, 1fr) !important; }
+
+/* Storage: folders inside folders are indented in the sidebar tree. */
+.gd-tree-link.gd-tree-depth-2 { padding-left: 26px; }
+.gd-tree-link.gd-tree-depth-3 { padding-left: 42px; }
+.gd-tree-link.gd-tree-depth-4 { padding-left: 58px; }
+.gd-tree-link.gd-tree-depth-5, .gd-tree-link.gd-tree-depth-6,
+.gd-tree-link.gd-tree-depth-7, .gd-tree-link.gd-tree-depth-8 { padding-left: 70px; }
+.gd-tree-link:not(.gd-tree-depth-1) .gd-tree-icon { transform: scale(.88); }
+.gd-breadcrumb a[data-gd-crumb].is-drop, .gd-breadcrumb a[data-gd-drop-root].is-drop, .gd-tree-drive.is-drop { outline: 2px dashed #2f7bff; outline-offset: 2px; border-radius: 6px; }
