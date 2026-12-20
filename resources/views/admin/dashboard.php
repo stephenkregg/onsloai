@@ -127,9 +127,14 @@
                             <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
                             <button class="button" type="submit">Update</button>
                         </form>
+                        <form class="site-action" method="post" action="/admin/receive-claude" data-pin data-confirm="Merge the edits Claude made in chat into the website and publish them?">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <button class="button" type="submit">Receive Claude</button>
+                        </form>
                     <?php else: ?>
                         <div class="site-action site-action-note">
                             <button class="button" type="button" disabled>Update</button>
+                            <button class="button" type="button" disabled>Receive Claude</button>
                             <small>Needs a GitHub token in <code>.env</code> (<code>GITHUB_DEPLOY_TOKEN</code>).</small>
                         </div>
                     <?php endif; ?>
