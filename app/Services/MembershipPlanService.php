@@ -22,7 +22,7 @@ final class MembershipPlanService
     ];
 
     /**
-     * Every plan, cheapest first. Plans are created and edited in Admin → Settings → Payment & Plans;
+     * Every plan, cheapest first. Plans are created and edited in Admin → Settings → Plans;
      * nothing about prices or limits is hardcoded.
      *
      * @return list<array<string, mixed>>
@@ -160,6 +160,64 @@ final class MembershipPlanService
              WHERE plan_key = :plan_key'
         )->execute($this->row($plan) + ['plan_key' => $planKey]);
         $this->applyToMembers($planKey);
+    }
+
+    /** The Available checkbox in Admin → Settings → Plans. */
+    public function setAvailable(string $planKey, bool $available): void
+    {
+        if ($planKey === 'admin' || ($planKey === 'free' && !$available)) {
+            throw new \InvalidArgumentException('The default free plan must stay available, because new members join it.');
+        }
+        $this->get($planKey);
+        $this->pdo->prepare('UPDATE membership_plans SET enabled = :enabled, updated_at = :now WHERE plan_key = :plan_key')
+            ->execute(['enabled' => $available ? 1 : 0, 'now' => gmdate('Y-m-d H:i:s'), 'plan_key' => $planKey]);
+    }
+
+    /** Copies a plan as a hidden draft titled "… (copy)". Returns the new plan key. */
+    public function duplicate(string $planKey): string
+    {
+        if ($planKey === 'admin') {
+            throw new \InvalidArgumentException('The Admin plan can\'t be copied.');
+        }
+        $plan = $this->get($planKey);
+
+        return $this->create([
+            'display_name' => mb_substr($plan['display_name'] . ' (copy)', 0, 60),
+            'description' => $plan['description'],
+            'is_free' => !self::isPaid($plan),
+            'monthly_price_cents' => $plan['price_cents'],
+            'yearly_price_cents' => $plan['yearly_price_cents'],
+            'storage_gb' => max(1, (int) round($plan['storage_quota_bytes'] / self::BYTES_PER_GIGABYTE)),
+            'ai_tokens' => $plan['ai_budget_tokens'],
+            'team_seats' => $plan['team_seats'],
+            'free_app_downloads' => $plan['free_app_downloads'],
+            'paid_app_downloads' => $plan['paid_app_downloads'],
+            'support_level' => $plan['support_level'],
+            'team_messaging' => $plan['team_messaging'],
+            'enabled' => false,
+        ]);
+    }
+
+    public function memberCount(string $planKey): int
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM memberships WHERE plan_key = :plan_key');
+        $statement->execute(['plan_key' => $planKey]);
+
+        return (int) $statement->fetchColumn();
+    }
+
+    /** Deletes a plan nobody is on. The built-in Starter (free), PRO (pro) and Admin plans can't be deleted. */
+    public function delete(string $planKey): void
+    {
+        if (in_array($planKey, ['free', 'pro', 'admin'], true)) {
+            throw new \InvalidArgumentException('This built-in plan can\'t be deleted. Untick Available to hide it instead.');
+        }
+        $plan = $this->get($planKey);
+        $members = $this->memberCount($planKey);
+        if ($members > 0) {
+            throw new \InvalidArgumentException($plan['display_name'] . ' has ' . $members . ' member(s). Untick Available to stop new sign-ups; it can be deleted once nobody is on it.');
+        }
+        $this->pdo->prepare('DELETE FROM membership_plans WHERE plan_key = :plan_key')->execute(['plan_key' => $planKey]);
     }
 
     /** Kept for older callers and tests: price, storage, tokens, seats and availability only. */

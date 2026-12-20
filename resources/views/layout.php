@@ -67,7 +67,7 @@ if ($navigation !== null) {
         in_array($currentPath, ['/apps', '/appzone'], true) => 'apps',
         $currentPath === '/appzone/app' && (int) ($appWindowMode ?? 1) === 2 => 'apps',
         $currentPath === '/help' || str_starts_with($currentPath, '/help/') => 'help',
-        in_array($currentPath, ['/settings', '/billing', '/profile'], true) || str_starts_with($currentPath, '/account/') => 'settings',
+        in_array($currentPath, ['/settings', '/billing', '/profile', '/upgrade'], true) || str_starts_with($currentPath, '/account/') => 'settings',
         $currentPath === '/team' => 'team',
         $currentPath === '/wordbase' => 'wordbase',
         $currentPath === '/spreadsheets' => 'spreadsheets',
@@ -207,6 +207,9 @@ if ($navigation !== null) {
                     <?= $navRow('/apps', 'Apps', 'apps', null, null, $isActive('/apps') || $currentPath === '/appzone') ?>
                     <?= $navRow('/storage', 'Storage', 'storage', null, null, $isActive('/storage')) ?>
                     <?= $item('team') ?>
+                    <?php if (!$user['is_admin']): ?>
+                        <?= $navRow('/upgrade', 'Upgrade', 'star', null, null, $isActive('/upgrade')) ?>
+                    <?php endif; ?>
                     <?php if ($user['is_admin']): ?>
                         <?= $navRow('/admin', 'Super Admin', 'lock', null, null, $isActive('/admin')) ?>
                     <?php endif; ?>
@@ -494,44 +497,50 @@ if ($navigation !== null) {
             <div class="workspace"><?php if ($shellFlash !== null): ?><div class="admin-alert <?= e($shellFlash['type']) ?>" role="status"><?= e($shellFlash['message']) ?></div><?php endif; ?><?= $content ?></div>
         </main>
         <?php
-        // Storage warnings at 80, 87, 92, 96, 98, 99 and 100% full.
-        $storageWarnLevel = 0;
-        $storageWarnPercent = 0;
-        try {
-            $storageWarnStatement = app_db()->prepare('SELECT used_bytes, quota_bytes FROM storage_accounts WHERE user_id = :user_id');
-            $storageWarnStatement->execute(['user_id' => $user['id']]);
-            $storageWarnRow = $storageWarnStatement->fetch(PDO::FETCH_ASSOC);
-            if (is_array($storageWarnRow) && (int) $storageWarnRow['quota_bytes'] > 0) {
-                $storageWarnPercent = (int) floor((int) $storageWarnRow['used_bytes'] / (int) $storageWarnRow['quota_bytes'] * 100);
-                foreach ([100, 99, 98, 96, 92, 87, 80] as $storageWarnStep) {
-                    if ($storageWarnPercent >= $storageWarnStep) {
-                        $storageWarnLevel = $storageWarnStep;
-                        break;
-                    }
-                }
+        // Usage warnings (storage and Assistant tokens): at sign-in from 80%, on every Storage/Assistant visit from 90%,
+        // a final warning from 98%, and the "blocked" message at 100%. See App\Services\UsageLimitService.
+        $usageAlert = null;
+        if (!isset($_SESSION['remote_view'])) {
+            $justSignedIn = !empty($_SESSION['_usage_check_on_sign_in']);
+            unset($_SESSION['_usage_check_on_sign_in']);
+            $usageAreaHere = match (true) {
+                $currentPath === '/storage' || str_starts_with($currentPath, '/storage/') => 'storage',
+                $currentPath === '/assistant' || str_starts_with($currentPath, '/assistant/') => 'assistant',
+                default => '',
+            };
+            try {
+                $usageAlert = (new App\Services\UsageLimitService(app_db()))->alertFor($user, $justSignedIn, $usageAreaHere);
+            } catch (Throwable) {
+                $usageAlert = null;
             }
-        } catch (Throwable) {
         }
         ?>
-        <?php if ($storageWarnLevel > 0): ?>
+        <?php if ($usageAlert !== null): ?>
             <?php
-            $storageWarnClass = $storageWarnLevel >= 100 ? 'is-full' : ($storageWarnLevel >= 98 ? 'is-critical' : ($storageWarnLevel >= 92 ? 'is-high' : 'is-low'));
-            $storageWarnTitle = $storageWarnLevel >= 100 ? 'Your storage is FULL' : 'Your storage is ' . $storageWarnPercent . '% full';
+            $isStorageAlert = $usageAlert['resource'] === 'storage';
+            $alertPercent = $isStorageAlert ? $usageAlert['storage'] : $usageAlert['tokens'];
+            $alertThing = $isStorageAlert ? 'storage' : 'Assistant tokens';
+            $storageWarnClass = $usageAlert['level'] >= 100 ? 'is-full' : ($usageAlert['level'] >= 98 ? 'is-critical' : ($usageAlert['level'] >= 90 ? 'is-high' : 'is-low'));
+            $storageWarnTitle = match (true) {
+                $usageAlert['level'] >= 100 => $isStorageAlert ? 'Your storage is FULL' : 'Your Assistant tokens are used up',
+                $usageAlert['level'] >= 98 => 'Final warning: ' . $alertThing . ' ' . $alertPercent . '% used',
+                default => 'You\'ve used ' . $alertPercent . '% of your ' . $alertThing,
+            };
             $storageWarnText = match (true) {
-                $storageWarnLevel >= 100 => 'You have no space left. New uploads, saves and app data will fail, and you could start losing files and work. Add storage immediately.',
-                $storageWarnLevel >= 98 => 'You are almost out of space. Uploads and saves will soon stop working. Add storage now to avoid losing work.',
-                $storageWarnLevel >= 92 => 'You are running low on space. Purchase more storage soon so your files and apps keep working.',
-                default => 'You are using most of your storage. Purchase more storage or free up space in the Trash Bin.',
+                $usageAlert['level'] >= 100 => ($isStorageAlert ? 'Storage' : 'The Assistant') . ' is blocked until you upgrade. If you don\'t upgrade within 30 days, your account is marked for deletion.',
+                $usageAlert['level'] >= 98 => 'You are about to run out. You may start losing files or access to your account. Upgrade now to keep everything.',
+                $usageAlert['level'] >= 90 => 'You\'re running low. At 100% ' . ($isStorageAlert ? 'Storage' : 'the Assistant') . ' is blocked until you upgrade.',
+                default => 'You\'re using most of your ' . $alertThing . '. Upgrade your plan for more room.',
             };
             ?>
-            <dialog class="storage-alert <?= $storageWarnClass ?>" data-storage-alert data-level="<?= $storageWarnLevel ?>" aria-labelledby="storage-alert-title">
+            <dialog class="storage-alert <?= $storageWarnClass ?>" data-storage-alert data-level="<?= $usageAlert['level'] ?>" aria-labelledby="storage-alert-title">
                 <div class="storage-alert-icon" aria-hidden="true">!</div>
                 <h2 id="storage-alert-title"><?= e($storageWarnTitle) ?></h2>
-                <div class="storage-alert-meter" aria-hidden="true"><progress max="100" value="<?= min(100, $storageWarnPercent) ?>"></progress><span><?= min(100, $storageWarnPercent) ?>%</span></div>
+                <div class="storage-alert-meter" aria-hidden="true"><progress max="100" value="<?= min(100, $alertPercent) ?>"></progress><span><?= min(100, $alertPercent) ?>%</span></div>
                 <p><?= e($storageWarnText) ?></p>
                 <div class="storage-alert-actions">
-                    <a class="button storage-alert-buy" href="/billing">Purchase more Storage</a>
-                    <button class="button button-secondary" type="button" data-storage-alert-close><?= $storageWarnLevel >= 100 ? 'Remind me later' : 'Not now' ?></button>
+                    <a class="button storage-alert-buy" href="/upgrade">Upgrade</a>
+                    <button class="button button-secondary" type="button" data-storage-alert-close>Not now</button>
                 </div>
             </dialog>
         <?php endif; ?>

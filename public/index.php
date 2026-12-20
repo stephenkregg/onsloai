@@ -114,6 +114,8 @@ $router->post('/account/security/two-factor/recovery', [$security, 'regenerateRe
 $router->post('/account/security/sessions/revoke', [$security, 'revokeSession']);
 $router->post('/account/security/sessions/revoke-others', [$security, 'revokeOtherSessions']);
 $router->get('/billing', [$billing, 'index']);
+$router->get('/upgrade', [$billing, 'upgrade']);
+$router->post('/billing/change-plan', [$billing, 'changePlan']);
 $router->post('/billing/checkout', [$billing, 'checkout']);
 $router->post('/billing/free-plan', [$billing, 'chooseFreePlan']);
 $router->post('/billing/ai-tokens/checkout', [$billing, 'purchaseAiTokens']);
@@ -248,6 +250,9 @@ $router->post('/admin/demo-apps/remove', [$admin, 'removeDemoApps']);
 $router->post('/admin/demo/batch', [$admin, 'demoBatch']);
 $router->post('/admin/membership-plans', [$admin, 'saveMembershipPlan']);
 $router->post('/admin/membership-plans/create', [$admin, 'createMembershipPlan']);
+$router->post('/admin/membership-plans/availability', [$admin, 'setPlanAvailability']);
+$router->post('/admin/membership-plans/duplicate', [$admin, 'duplicatePlan']);
+$router->post('/admin/membership-plans/delete', [$admin, 'deletePlan']);
 
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 
@@ -306,6 +311,32 @@ if (is_string($path) && !in_array($path, $verificationOpen, true) && !isset($_SE
             echo 'Confirm your email address first.';
             exit;
         }
+    }
+}
+
+// At 100% of storage or Assistant tokens, Storage or the Assistant stays closed until the member upgrades.
+$usageArea = is_string($path) ? match (true) {
+    $path === '/storage' || str_starts_with($path, '/storage/') => 'storage',
+    $path === '/assistant' || str_starts_with($path, '/assistant/') => 'assistant',
+    default => '',
+} : '';
+if ($usageArea !== '') {
+    $usageUser = current_user();
+    if ($usageUser !== null && (new App\Services\UsageLimitService(app_db()))->isBlocked($usageUser, $usageArea)) {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && !str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')) {
+            render('usage/blocked', [
+                'title' => $usageArea === 'storage' ? 'Storage is full' : 'Assistant tokens used up',
+                'area' => $usageArea,
+                'usage' => (new App\Services\UsageLimitService(app_db()))->status((int) $usageUser['id']),
+            ], 402);
+            exit;
+        }
+        http_response_code(402);
+        header('Content-Type: application/json');
+        echo json_encode(['error' => $usageArea === 'storage'
+            ? 'Your storage is full. Upgrade your plan or add storage to keep using Storage.'
+            : 'You have used all your Assistant tokens. Upgrade your plan or buy tokens to keep using the Assistant.']);
+        exit;
     }
 }
 

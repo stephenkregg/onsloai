@@ -376,6 +376,7 @@ final class AuthController
         unset($_SESSION['_launch_checklist_dismissed'], $_SESSION['_csrf_token'], $_SESSION['_two_factor_pending']);
         $pdo = app_db();
         (new SessionService($pdo))->start((int) $user['id']);
+        $_SESSION['_usage_check_on_sign_in'] = true; // the first page shows any 80%+ usage warning
         (new SecurityEventService($pdo))->log((int) $user['id'], 'login.success', SecurityEventService::deviceLabel(SecurityEventService::userAgent()));
         redirect($this->postAuthPath());
     }

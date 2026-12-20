@@ -17,32 +17,77 @@
 </nav>
 
 <?php if ($tab === 'plans'): ?>
-    <section class="admin-panel">
-        <div>
-            <p class="eyebrow">MEMBERSHIP PLANS</p>
-            <h2>Plans members can upgrade to</h2>
-            <p>Every plan you make here appears on members' Billing page when it's available, and paid plans are bought through Stripe, monthly or yearly. Saving a plan updates storage and Assistant tokens for everyone already on it. Prices change for new checkouts only; existing subscribers keep the price they signed up at.</p>
-        </div>
-    </section>
+    <?php
+    $money = static fn (?int $cents): string => $cents === null || $cents === 0 ? '—' : '$' . number_format($cents / 100, 2);
+    $editing = null;
+    foreach ($membershipPlans as $candidate) {
+        if ($candidate['plan_key'] === $editPlanKey) {
+            $editing = $candidate;
+        }
+    }
+    ?>
     <section class="admin-panel plan-panel">
-        <details class="plan-create" <?= $membershipPlans === [] ? 'open' : '' ?>>
-            <summary class="button">Create New Plan</summary>
-            <?php $planForm = null; require __DIR__ . '/plan-form.php'; ?>
-        </details>
-    </section>
-    <?php foreach ($membershipPlans as $plan): ?>
-        <section class="admin-panel plan-panel">
-            <div class="plan-editor-head">
-                <h2><?= e($plan['display_name']) ?></h2>
-                <span class="provider-badge <?= $plan['enabled'] ? 'verified' : '' ?>"><?= $plan['enabled'] ? 'Available' : 'Hidden' ?></span>
-                <span class="field-hint"><?= App\Services\MembershipPlanService::isPaid($plan) ? '$' . e(number_format($plan['price_cents'] / 100, 2)) . ' / month' . ($plan['yearly_price_cents'] !== null ? ' · $' . e(number_format($plan['yearly_price_cents'] / 100, 2)) . ' / year' : '') : 'Free' ?></span>
+        <div class="plan-editor-head">
+            <div>
+                <p class="eyebrow">PLANS</p>
+                <h2>Plans members can upgrade to</h2>
             </div>
-            <details>
-                <summary class="text-link">Edit plan</summary>
-                <?php $planForm = $plan; require __DIR__ . '/plan-form.php'; ?>
-            </details>
+            <a class="button plan-create-button" href="/admin/settings?tab=plans&amp;edit=new#plan-form">Create New Plan</a>
+        </div>
+        <p class="field-hint">Available plans show on members' Billing and Upgrade pages and are bought through Stripe. Saving a plan updates storage and tokens for everyone on it; price changes apply to new checkouts.</p>
+
+        <table class="plan-table">
+            <thead>
+                <tr><th>Title</th><th>Description</th><th>Monthly Price</th><th>Yearly Price</th><th>Available</th><th><span class="visually-hidden">Actions</span></th></tr>
+            </thead>
+            <tbody>
+                <?php foreach ($membershipPlans as $plan): ?>
+                    <?php $isPaidPlan = App\Services\MembershipPlanService::isPaid($plan); $members = (int) ($planMemberCounts[$plan['plan_key']] ?? 0); ?>
+                    <tr class="<?= $editPlanKey === $plan['plan_key'] ? 'is-editing' : '' ?>">
+                        <td><strong><?= e($plan['display_name']) ?></strong><br><span class="field-hint"><?= e((string) $members) ?> member<?= $members === 1 ? '' : 's' ?></span></td>
+                        <td class="plan-table-description"><?= e($plan['description']) ?></td>
+                        <td><?= $isPaidPlan ? e($money($plan['price_cents'])) : 'Free' ?></td>
+                        <td><?= $isPaidPlan ? e($money($plan['yearly_price_cents'])) : '—' ?></td>
+                        <td>
+                            <form method="post" action="/admin/membership-plans/availability" data-pin data-confirm="<?= $plan['enabled'] ? 'Hide ' . e($plan['display_name']) . ' from members?' : 'Make ' . e($plan['display_name']) . ' available to members?' ?>">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                                <input type="hidden" name="enabled" value="<?= $plan['enabled'] ? '0' : '1' ?>">
+                                <input type="checkbox" aria-label="<?= e($plan['display_name']) ?> available" <?= $plan['enabled'] ? 'checked' : '' ?> <?= $plan['plan_key'] === 'free' ? 'disabled title="New members always join this plan"' : 'data-submit-on-change data-revert-on-cancel' ?>>
+                            </form>
+                        </td>
+                        <td class="plan-table-actions">
+                            <a class="icon-button" href="/admin/settings?tab=plans&amp;edit=<?= e(rawurlencode($plan['plan_key'])) ?>#plan-form" title="Edit <?= e($plan['display_name']) ?>" aria-label="Edit <?= e($plan['display_name']) ?>"><?= icon_svg('pencil') ?></a>
+                            <form method="post" action="/admin/membership-plans/duplicate" data-pin data-confirm="Make a copy of <?= e($plan['display_name']) ?>?">
+                                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                                <button class="icon-button" type="submit" title="Duplicate <?= e($plan['display_name']) ?>" aria-label="Duplicate <?= e($plan['display_name']) ?>"><?= icon_svg('copy') ?></button>
+                            </form>
+                            <?php if (!in_array($plan['plan_key'], ['free', 'pro'], true)): ?>
+                                <form method="post" action="/admin/membership-plans/delete" data-pin data-confirm="Delete <?= e($plan['display_name']) ?>? This can't be undone.">
+                                    <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                                    <input type="hidden" name="plan_key" value="<?= e($plan['plan_key']) ?>">
+                                    <button class="icon-button icon-button-danger" type="submit" title="Delete <?= e($plan['display_name']) ?>" aria-label="Delete <?= e($plan['display_name']) ?>" <?= $members > 0 ? 'disabled' : '' ?>><?= icon_svg('trash') ?></button>
+                                </form>
+                            <?php else: ?>
+                                <span class="icon-button icon-button-placeholder" title="Built-in plans can't be deleted" aria-hidden="true"></span>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </section>
+
+    <?php if ($editPlanKey === 'new' || $editing !== null): ?>
+        <section class="admin-panel plan-panel" id="plan-form">
+            <div class="plan-editor-head">
+                <h2><?= $editing === null ? 'Create New Plan' : 'Edit ' . e($editing['display_name']) ?></h2>
+                <a class="text-link" href="/admin/settings?tab=plans">Close</a>
+            </div>
+            <?php $planForm = $editing; require __DIR__ . '/plan-form.php'; ?>
         </section>
-    <?php endforeach; ?>
+    <?php endif; ?>
 <?php elseif ($tab === 'demo-users'): ?>
     <div class="demo-tools-grid">
         <section class="admin-panel demo-tool">
@@ -153,7 +198,7 @@
                     <dt><?= e($plan['display_name']) ?></dt><dd><?= e($gbText((int) $plan['storage_quota_bytes'])) ?><?= $plan['plan_key'] === 'admin' ? ' (Super Admin)' : '' ?></dd>
                 <?php endforeach; ?>
             </dl>
-            <p class="field-hint">Change these on <a href="/admin/settings?tab=plans">Payment &amp; Plans</a>. See actual use on <a href="/admin?section=storage">USD (User Storage Drives)</a>.</p>
+            <p class="field-hint">Change these on <a href="/admin/settings?tab=plans">Plans</a>. See actual use on <a href="/admin?section=storage">USD (User Storage Drives)</a>.</p>
         </div>
     </section>
     <section class="admin-panel settings-group">

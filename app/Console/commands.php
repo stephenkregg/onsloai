@@ -13,6 +13,13 @@ declare(strict_types=1);
 return static function (array $argv, $out, $err, $in, PDO $pdo, string $root): int {
     $command = $argv[1] ?? '';
 
+    if ($command === 'usage:sweep') {
+        // Daily cron: flag accounts that have been at 100% of storage or Assistant tokens for 30 days.
+        $flagged = (new App\Services\UsageLimitService($pdo))->sweep();
+        fwrite($out, "Flagged {$flagged} account(s) for deletion review.\n");
+
+        return 0;
+    }
     if ($command === 'migrate') {
         $migrations = (new App\Database\Migrator($pdo))->migrate($root . '/database/migrations');
         if ($migrations === []) {
@@ -287,6 +294,6 @@ return static function (array $argv, $out, $err, $in, PDO $pdo, string $root): i
         return ($skipped > 0 ? 1 : 0);
     }
 
-    fwrite($err, "Usage: php bin/console migrate|key:generate|admin:bootstrap|admin:set-password [email]|demo:seed [count]|storage:check-r2|storage:copy-to-r2 [--dry-run] [--folders-only [--reset-usage]]\n");
+    fwrite($err, "Usage: php bin/console migrate|key:generate|admin:bootstrap|admin:set-password [email]|demo:seed [count]|storage:check-r2|storage:copy-to-r2 [--dry-run] [--folders-only [--reset-usage]]|usage:sweep\n");
     return (2);
 };

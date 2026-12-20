@@ -25,7 +25,7 @@ final class StripeBillingService
         $this->stripe = new StripeApiClient($integrations, $requester);
     }
 
-    /** Starts Stripe Checkout for any paid plan made in Admin → Settings → Payment & Plans. $period is "month" or "year". */
+    /** Starts Stripe Checkout for any paid plan made in Admin → Settings → Plans. $period is "month" or "year". */
     public function createCheckoutSession(int $userId, string $email, string $name, string $planKey = 'pro', string $period = 'month'): string
     {
         $plans = new MembershipPlanService($this->pdo);
@@ -108,6 +108,72 @@ final class StripeBillingService
         }
 
         return $checkoutUrl;
+    }
+
+    /**
+     * Upgrades an active subscription to a higher plan in place. Stripe charges the prorated difference
+     * straight away, and the subscription webhook then moves the member onto the new plan.
+     * Only upgrades: a cheaper plan still goes through cancelling under Manage subscription.
+     */
+    public function changeSubscriptionPlan(int $userId, string $planKey): void
+    {
+        $plans = new MembershipPlanService($this->pdo);
+        $membership = $this->membership($userId);
+        $subscriptionId = $membership['stripe_subscription_id'];
+        if (!is_string($subscriptionId) || !in_array($membership['status'], ['active', 'trialing', 'past_due'], true)) {
+            throw new RuntimeException('There is no active subscription to upgrade. Choose a plan to subscribe instead.');
+        }
+        try {
+            $current = $plans->get($membership['plan_key']);
+            $target = $plans->get($planKey);
+        } catch (RuntimeException) {
+            throw new RuntimeException('That plan is not available.');
+        }
+        if (!$target['enabled'] || !MembershipPlanService::isPaid($target) || $target['plan_key'] === $current['plan_key']
+            || $target['price_cents'] <= $current['price_cents']) {
+            throw new RuntimeException('Only a higher plan can be chosen here. To move to a smaller plan, cancel under Manage subscription.');
+        }
+
+        $subscription = $this->stripe->request('GET', 'subscriptions/' . rawurlencode($subscriptionId));
+        $item = $subscription['items']['data'][0] ?? null;
+        $itemId = is_array($item) ? ($item['id'] ?? null) : null;
+        $interval = is_array($item) ? ($item['price']['recurring']['interval'] ?? 'month') : 'month';
+        if (!is_string($itemId) || !str_starts_with($itemId, 'si_')) {
+            throw new RuntimeException('Stripe did not return the subscription details. Try again in a minute.');
+        }
+        $period = $interval === 'year' ? 'year' : 'month';
+        $amount = $period === 'year' ? $target['yearly_price_cents'] : $target['price_cents'];
+        if ($amount === null || $amount < 100) {
+            throw new RuntimeException('That plan is not offered yearly. Switch to monthly billing under Manage subscription first.');
+        }
+
+        $product = $this->stripe->request('POST', 'products', [
+            'name' => 'ONSLO AI ' . $target['display_name'] . ' membership',
+            'metadata' => ['plan_key' => $target['plan_key']],
+        ], 'garwin-plan-product-' . $target['plan_key'] . '-' . $amount . '-' . $period);
+        $productId = $product['id'] ?? null;
+        if (!is_string($productId) || !str_starts_with($productId, 'prod_')) {
+            throw new RuntimeException('Stripe did not create the plan product.');
+        }
+
+        $this->stripe->request('POST', 'subscriptions/' . rawurlencode($subscriptionId), [
+            'items' => [[
+                'id' => $itemId,
+                'price_data' => [
+                    'currency' => 'usd',
+                    'product' => $productId,
+                    'unit_amount' => $amount,
+                    'recurring' => ['interval' => $period],
+                ],
+            ]],
+            'proration_behavior' => 'always_invoice',
+            'cancel_at_period_end' => 'false',
+            'metadata' => [
+                'garwin_user_id' => (string) $userId,
+                'plan_key' => $target['plan_key'],
+                'billing_period' => $period,
+            ],
+        ], 'garwin-upgrade-' . $userId . '-' . $target['plan_key'] . '-' . bin2hex(random_bytes(8)));
     }
 
     public function createPortalSession(int $userId): string
