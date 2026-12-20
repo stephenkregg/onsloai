@@ -182,7 +182,6 @@ ${SCOPE} {
     --error: #f87171;
 }
 ${SCOPE} body { background: var(--page); color: var(--ink); }
-${SCOPE} .brand img { filter: invert(1) hue-rotate(180deg) brightness(1.1); }
 ${SCOPE} input, ${SCOPE} select, ${SCOPE} textarea { background-color: #15181c; color: var(--ink); border-color: #343941; }
 ${SCOPE} input::placeholder, ${SCOPE} textarea::placeholder { color: #7d828a; }
 ${SCOPE} input[type="file"] { background: transparent; border: 0; }

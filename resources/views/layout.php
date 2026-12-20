@@ -9,6 +9,9 @@ $theme = $user !== null ? (($_COOKIE['onslo_theme'] ?? 'dark') === 'light' ? 'li
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="<?= $theme === 'dark' ? '#111316' : '#f4f5f7' ?>">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/assets/brand/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="/assets/brand/favicon-16.png" sizes="16x16" type="image/png">
+    <link rel="apple-touch-icon" href="/assets/brand/app-icon-180.png">
     <link rel="manifest" href="/site.webmanifest">
     <title><?= e(($title ?? 'Workspace') . ' · ' . $appName) ?></title>
     <link rel="stylesheet" href="/assets/css/app.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css') ?>">
@@ -194,12 +197,13 @@ if ($navigation !== null) {
     <div class="app-shell<?= $modulePane !== null ? ' has-module-pane' : '' ?><?= (int) ($appWindowMode ?? 0) === 3 ? ' is-app-fullscreen' : '' ?>" data-app-shell>
         <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
             <div class="sidebar-head">
-                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO AI home"><img src="/assets/images/logo.png?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/images/logo.png') ?>" alt=""></a>
+                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO home"><img class="logo-for-dark" src="/assets/brand/onslo-wordmark-dark.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-dark.svg') ?>" alt="ONSLO"><img class="logo-for-light" src="/assets/brand/onslo-wordmark-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-light.svg') ?>" alt="ONSLO"></a>
                 <button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="true" aria-label="Collapse the sidebar to icons" title="Collapse to icons"><?= $icon('sidebar') ?></button>
             </div>
-            <div class="sidebar-create">
-                <?php require __DIR__ . '/partials/create-menu.php'; ?>
-            </div>
+            <form class="sidebar-search" method="get" action="/search" role="search">
+                <a class="sidebar-search-icon" href="/search" aria-label="Search" title="Search"><?= $icon('search') ?></a>
+                <input type="search" name="q" placeholder="Search" aria-label="Search apps, pages, docs, folders, events and messages" value="<?= e($currentPath === '/search' && is_string($_GET['q'] ?? null) ? $_GET['q'] : '') ?>">
+            </form>
             <nav class="sidebar-nav">
                     <?= $navRow('/assistant', 'Assistant', 'robot', null, null, $isActive('/assistant')) ?>
                     <?= $navRow('/messenger', 'Messenger', 'mail-new', null, null, $isActive('/messenger')) ?>
@@ -208,13 +212,15 @@ if ($navigation !== null) {
                     <?= $navRow('/storage', 'Storage', 'storage', null, null, $isActive('/storage')) ?>
                     <?= $item('team') ?>
                     <?php if (!$user['is_admin']): ?>
-                        <?= $navRow('/upgrade', 'Upgrade', 'star', null, null, $isActive('/upgrade')) ?>
+                        <a class="sidebar-upgrade-button<?= $isActive('/upgrade') ? ' active' : '' ?>" href="/upgrade" title="Upgrade"<?= $isActive('/upgrade') ? ' aria-current="page"' : '' ?>><?= $icon('star') ?><span class="nav-text">Upgrade</span></a>
                     <?php endif; ?>
                     <?php if ($user['is_admin']): ?>
-                        <?= $navRow('/admin', 'Super Admin', 'lock', null, null, $isActive('/admin')) ?>
+                        <?= $navRow('/admin', 'Admin', 'lock', null, null, $isActive('/admin')) ?>
                     <?php endif; ?>
-                    <?= $navRow('/help', 'Help', 'help', null, null, $isActive('/help')) ?>
-                    <?= $navRow('/settings', 'Settings', 'gear', null, null, $isActive('/settings')) ?>
+                    <div class="sidebar-icon-links">
+                        <a class="sidebar-icon-link<?= $isActive('/help') ? ' active' : '' ?>" href="/help" title="Help" aria-label="Help"<?= $isActive('/help') ? ' aria-current="page"' : '' ?>><?= $icon('help') ?></a>
+                        <a class="sidebar-icon-link<?= $isActive('/settings') ? ' active' : '' ?>" href="/settings" title="Settings" aria-label="Settings"<?= $isActive('/settings') ? ' aria-current="page"' : '' ?>><?= $icon('gear') ?></a>
+                    </div>
             </nav>
             <div class="sidebar-footer">
                 <a href="/account" class="sidebar-account-link" title="Account"><?= user_avatar((int) $user['id'], $user['first_name'] . ' ' . $user['last_name']) ?></a>
@@ -555,7 +561,7 @@ if ($navigation !== null) {
     </div>
 <?php else: ?>
     <header class="public-header">
-        <a class="brand" href="/"><img src="/assets/images/logo.png?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/images/logo.png') ?>" alt="ONSLO AI"></a>
+        <a class="brand" href="/"><img src="/assets/brand/onslo-wordmark-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-light.svg') ?>" alt="ONSLO"></a>
         <nav aria-label="Account navigation">
             <a class="text-link header-login" href="/login">Login</a>
             <a class="button button-small header-cta" href="/register">Get Started FREE</a>

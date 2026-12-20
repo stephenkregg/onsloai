@@ -1833,6 +1833,31 @@ html[data-theme="light"] .theme-toggle .theme-icon-moon { display: block; }
 .avatar-lg { width: 72px; height: 72px; font-size: 26px; }
 img.avatar-lg { width: 72px; height: 72px; }
 .sidebar-account-link { display: inline-flex; text-decoration: none; }
+/* Main menu: Upgrade button under Team, and Help / Settings as icons */
+.sidebar-upgrade-button { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 4px 6px; padding: 9px 12px; border-radius: 9px; background: #ea7a1a; color: #fff; font-weight: 700; text-decoration: none; box-shadow: 0 2px 6px rgba(234, 122, 26, .25); }
+.sidebar-upgrade-button:hover, .sidebar-upgrade-button.active { background: #c96410; color: #fff; }
+.sidebar-upgrade-button .nav-icon { width: 18px; height: 18px; color: #fff; }
+.sidebar-icon-links { display: flex; gap: 6px; margin: 8px 4px 0; }
+.sidebar-icon-link { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 9px; color: var(--muted); text-decoration: none; }
+.sidebar-icon-link:hover, .sidebar-icon-link.active { background: #ededed; color: var(--ink); }
+.sidebar-icon-link .nav-icon { width: 20px; height: 20px; }
+.sidebar-collapsed .sidebar-upgrade-button { padding: 9px 0; margin: 8px 0 6px; }
+.sidebar-collapsed .sidebar-icon-links { flex-direction: column; align-items: center; margin: 8px 0 0; }
+/* ONSLO logo: the light-ink version on light pages, the silver version in dark mode */
+.sidebar-brand .logo-for-dark { display: none; }
+html[data-theme="dark"] .sidebar-brand .logo-for-dark { display: block; }
+html[data-theme="dark"] .sidebar-brand .logo-for-light { display: none; }
+html .sidebar .sidebar-brand img { height: 22px !important; max-width: 140px; }
+html .public-header .brand img { height: 26px; }
+/* Search bar under the logo (replaces + New) */
+.sidebar-search { position: relative; display: flex; align-items: center; margin: 4px 0 10px; }
+.sidebar-search input { width: 100%; height: 40px; padding: 0 12px 0 38px; border: 1px solid #d8dce2; border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
+.sidebar-search input:focus { outline: 2px solid #246bce55; border-color: var(--blue); }
+.sidebar-search-icon { position: absolute; left: 10px; display: grid; place-items: center; color: var(--muted); }
+.sidebar-search-icon .nav-icon { width: 18px; height: 18px; }
+.sidebar-collapsed .sidebar-search input { display: none; }
+.sidebar-collapsed .sidebar-search { justify-content: center; }
+.sidebar-collapsed .sidebar-search-icon { position: static; width: 40px; height: 40px; border-radius: 9px; }
 .settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .pin-input { width: 72px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; text-align: center; letter-spacing: .25em; }
 body.offline-page { min-height: 100vh; display: grid; place-items: center; margin: 0; background: #f6f7f9; }
