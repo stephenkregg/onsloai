@@ -267,6 +267,7 @@ $router->post('/admin/update-package/discard', [$admin, 'discardUpdatePackage'])
 $router->post('/admin/health/fix', [$admin, 'fixHealthIssue']);
 $router->post('/admin/r2/check', [$admin, 'r2LiveCheck']);
 $router->post('/admin/r2/move', [$admin, 'r2MoveFiles']);
+$router->post('/admin/r2/fresh', [$admin, 'r2StartFresh']);
 $router->post('/admin/r2/recount', [$admin, 'r2Recount']);
 $router->post('/admin/r2/failures/clear', [$admin, 'r2ClearFailures']);
 $router->post('/admin/terminal/run', [$admin, 'runTerminal']);

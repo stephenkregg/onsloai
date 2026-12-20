@@ -35,15 +35,24 @@ $driverNames = ['r2' => 'Cloudflare R2', 'local' => 'Server folders', 'database'
             <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
             <button class="button" type="submit">Test R2 now</button>
         </form>
-        <form method="post" action="/admin/r2/move" data-pin data-confirm="Copy every file from the old bucket into <?= e($r2['storage_bucket']) ?>? Each copy is checked against the original. Nothing is deleted.">
+        <form method="post" action="/admin/r2/fresh" data-pin data-confirm="Start fresh? Every member gets empty drives in <?= e($r2['storage_bucket']) ?> and their space used goes back to the starting amount. Old files are not copied.">
             <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
-            <button class="button button-secondary" type="submit">Move files to the new buckets</button>
+            <button class="button button-secondary" type="submit">Start fresh (empty drives)</button>
         </form>
+        <?php if ($r2['old_bucket'] !== ''): ?>
+            <form method="post" action="/admin/r2/move" data-pin data-confirm="Copy every file from the old bucket into <?= e($r2['storage_bucket']) ?>? Each copy is checked against the original. Nothing is deleted.">
+                <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                <button class="button button-secondary" type="submit">Move files from <?= e($r2['old_bucket']) ?></button>
+            </form>
+        <?php endif; ?>
         <form method="post" action="/admin/r2/recount">
             <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
             <button class="button button-secondary" type="submit">Count files</button>
         </form>
     </div>
+    <?php if (($r2['fresh'] ?? null) !== null): ?>
+        <p class="field-hint">Fresh start done <?= e((string) $r2['fresh']) ?> UTC: every drive has its empty folders in R2.</p>
+    <?php endif; ?>
     <?php if ($r2['move']['started'] || $r2['move']['verified'] > 0 || $r2['move']['failed'] > 0): ?>
         <p class="field-hint">Moved and checked: <strong><?= e(number_format($r2['move']['verified'])) ?></strong> objects (<?= e($gb($r2['move']['bytes'])) ?>)<?= $r2['move']['failed'] > 0 ? ' · <strong class="text-danger">' . e((string) $r2['move']['failed']) . ' failed</strong> (press Move files again to retry)' : '' ?>. The old bucket is never changed.</p>
     <?php endif; ?>

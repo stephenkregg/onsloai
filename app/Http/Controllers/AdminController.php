@@ -107,6 +107,8 @@ final class AdminController
                     'apps_bucket' => (string) \App\Support\Env::get('R2_APPS_BUCKET', ''),
                     'check' => is_array($r2Check) ? $r2Check : null,
                     'move' => (new \App\Services\R2BucketService($r2Pdo))->moveStatus(),
+                    'fresh' => (new \App\Services\R2BucketService($r2Pdo))->freshStartAt(),
+                    'old_bucket' => (string) \App\Support\Env::get('R2_OLD_BUCKET', ''),
                     'files' => $r2Files,
                     'apps' => (new \App\Services\AppStorageService($r2Pdo))->stats(),
                     'activity' => \App\Services\StorageActivityService::recent($r2Pdo, 15),
@@ -1058,6 +1060,12 @@ final class AdminController
     public function r2MoveFiles(): void
     {
         $this->r2Action(static fn (\PDO $pdo): string => (new \App\Services\R2BucketService($pdo))->moveFromOldBucket(20)['message'], true);
+    }
+
+    /** Empty drives in the new storage bucket for every member (nothing copied from the old bucket). Needs the Admin PIN. */
+    public function r2StartFresh(): void
+    {
+        $this->r2Action(static fn (\PDO $pdo): string => 'Fresh start done: ' . (new \App\Services\R2BucketService($pdo))->startFresh() . ' drives now have empty folders in R2, and space used was reset.', true);
     }
 
     public function r2Recount(): void
