@@ -146,6 +146,7 @@ assertTrue(
         '035_plan_builder.php',
         '036_account_security.php',
         '037_permissions_and_team_roles.php',
+        '038_usage_limits.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -989,12 +990,12 @@ preg_match('/<nav class="sidebar-nav">(.*?)<\/nav>/s', $dashboardHtml, $sidebarM
 $sidebarHtml = $sidebarMatch[1] ?? '';
 $sidebarItems = array_map(
     static fn (string $label): bool => str_contains($sidebarHtml, 'title="' . $label . '"'),
-    ['Assistant', 'Messenger', 'Calander', 'Apps', 'Storage', 'Help', 'Settings']
+    ['Assistant', 'Messenger', 'Calander', 'Apps', 'Storage', 'Upgrade', 'Help', 'Settings']
 );
 assertTrue(
     $sidebarHtml !== ''
         && !in_array(false, $sidebarItems, true)
-        && substr_count($sidebarHtml, 'class="nav-link') === 8
+        && substr_count($sidebarHtml, 'class="nav-link') === 9
         && preg_match('/title="Team [0-9]+\/[0-9]+"/', $sidebarHtml) === 1
         && !str_contains($sidebarHtml, 'data-nav-group')
         && !str_contains($sidebarHtml, 'data-nav-tree')
@@ -1290,6 +1291,14 @@ $billingRequester = static function (
 ) use (&$billingRequests): array {
     assertTrue($secretKey === 'sk_test_local_fixture_secret', 'Billing requests must use the encrypted Stripe secret.');
     $billingRequests[] = ['method' => $method, 'path' => $path, 'parameters' => $parameters, 'key' => $idempotencyKey];
+    if (str_starts_with($path, 'subscriptions/')) {
+        return ['status' => 200, 'body' => json_encode($method === 'GET'
+            ? ['id' => substr($path, 14), 'items' => ['data' => [['id' => 'si_upgrade_fixture', 'price' => ['recurring' => ['interval' => 'month']]]]]]
+            : ['id' => substr($path, 14), 'status' => 'active'], JSON_THROW_ON_ERROR)];
+    }
+    if ($path === 'products') {
+        return ['status' => 200, 'body' => json_encode(['id' => 'prod_upgrade_fixture'], JSON_THROW_ON_ERROR)];
+    }
 
     return match ($path) {
         'customers' => [
@@ -2028,6 +2037,72 @@ try {
 }
 assertTrue($alreadySubscribed, 'A member with an active paid plan must not be charged for a second plan at the same time.');
 
+// ---------- Plans list actions and in-place upgrades ----------
+$pdo->exec("UPDATE membership_plans SET price_cents = 4999, enabled = 1 WHERE plan_key = 'pro'");
+$lowerUpgradeRefused = false;
+try {
+    $billing->changeSubscriptionPlan($planShopper['id'], 'free');
+} catch (RuntimeException) {
+    $lowerUpgradeRefused = true;
+}
+assertTrue($lowerUpgradeRefused, 'The upgrade button must refuse a plan that is not higher than the current one.');
+$billingRequests = [];
+$billing->changeSubscriptionPlan($planShopper['id'], 'pro');
+$upgradeUpdate = end($billingRequests);
+assertTrue(
+    $upgradeUpdate['method'] === 'POST' && $upgradeUpdate['path'] === 'subscriptions/sub_plan_builder_fixture'
+        && $upgradeUpdate['parameters']['items'][0]['id'] === 'si_upgrade_fixture'
+        && $upgradeUpdate['parameters']['items'][0]['price_data']['unit_amount'] === 4999
+        && $upgradeUpdate['parameters']['items'][0]['price_data']['product'] === 'prod_upgrade_fixture'
+        && $upgradeUpdate['parameters']['proration_behavior'] === 'always_invoice'
+        && $upgradeUpdate['parameters']['metadata']['plan_key'] === 'pro',
+    'Upgrading must switch the existing Stripe subscription to the higher plan with a prorated charge.'
+);
+$noSubscriptionRefused = false;
+try {
+    $billing->changeSubscriptionPlan($securityOwnerForPlans = $teamTestUser('upgrade.nosub@example.com', 'No', 'Sub')['id'], 'pro');
+} catch (RuntimeException) {
+    $noSubscriptionRefused = true;
+}
+assertTrue($noSubscriptionRefused, 'Members without a subscription must use checkout, not the in-place upgrade.');
+
+$freeHideRefused = false;
+try {
+    $planBuilder->setAvailable('free', false);
+} catch (InvalidArgumentException) {
+    $freeHideRefused = true;
+}
+assertTrue($freeHideRefused, 'The default free plan can never be hidden.');
+$copyKey = $planBuilder->duplicate($standardKey);
+$copy = $planBuilder->get($copyKey);
+assertTrue(
+    $copy['display_name'] === 'Standard Member (copy)' && !$copy['enabled'] && $copy['price_cents'] === 1999 && $copy['yearly_price_cents'] === 19990,
+    'Duplicating a plan must make a hidden copy with the same prices and limits.'
+);
+$planBuilder->setAvailable($copyKey, true);
+assertTrue($planBuilder->get($copyKey)['enabled'], 'The Available checkbox must make a plan available.');
+$busyDeleteRefused = false;
+try {
+    $planBuilder->delete($standardKey);
+} catch (InvalidArgumentException) {
+    $busyDeleteRefused = true;
+}
+$builtinDeleteRefused = false;
+try {
+    $planBuilder->delete('pro');
+} catch (InvalidArgumentException) {
+    $builtinDeleteRefused = true;
+}
+$planBuilder->delete($copyKey);
+$copyGone = false;
+try {
+    $planBuilder->get($copyKey);
+} catch (RuntimeException) {
+    $copyGone = true;
+}
+assertTrue($busyDeleteRefused && $builtinDeleteRefused && $copyGone,
+    'Plans with members and built-in plans must not be deletable; an empty plan can be deleted.');
+
 $pendingCancellationEvent = $subscriptionEvent;
 $pendingCancellationEvent['id'] = 'evt_subscription_cancel_pending_fixture';
 $pendingCancellationEvent['type'] = 'customer.subscription.updated';
@@ -2564,6 +2639,70 @@ assertTrue(
     'Plan features must be checked through the Gate.'
 );
 $pdo->exec("UPDATE membership_plans SET team_seats = 3 WHERE plan_key = 'pro'");
+
+// ---------- Storage and Assistant usage limits ----------
+$usageUser = $teamTestUser('usage.limits@example.com', 'Usage', 'Limits');
+$usageMember = ['id' => $usageUser['id'], 'is_admin' => false];
+$pdo->prepare(
+    'INSERT INTO ai_budgets (user_id, budget_cents, spent_cents, period_starts_at, created_at, updated_at, budget_tokens, spent_tokens, purchased_tokens)
+     VALUES (:user_id, 0, 0, :period, :now, :now, 1000, 0, 0)'
+)->execute(['user_id' => $usageUser['id'], 'period' => gmdate('Y-m-01 00:00:00'), 'now' => gmdate('Y-m-d H:i:s')]);
+$usage = new App\Services\UsageLimitService($pdo);
+$setStorage = static function (int $percent) use ($pdo, $usageUser): void {
+    $pdo->prepare('UPDATE storage_accounts SET quota_bytes = 1000, used_bytes = :used WHERE user_id = :id')->execute(['used' => $percent * 10, 'id' => $usageUser['id']]);
+};
+$setTokens = static function (int $spent) use ($pdo, $usageUser): void {
+    $pdo->prepare('UPDATE ai_budgets SET spent_tokens = :spent WHERE user_id = :id')->execute(['spent' => $spent, 'id' => $usageUser['id']]);
+};
+$setStorage(50);
+assertTrue($usage->alertFor($usageMember, true, '') === null, 'Below 80% there must be no warning.');
+$setStorage(85);
+assertTrue(
+    $usage->alertFor($usageMember, true, '')['level'] === 80
+        && $usage->alertFor($usageMember, false, 'storage') === null && $usage->alertFor($usageMember, false, '') === null,
+    'From 80% the warning must show at sign-in only.'
+);
+$setStorage(92);
+assertTrue(
+    $usage->alertFor($usageMember, false, 'storage')['level'] === 90 && $usage->alertFor($usageMember, false, 'assistant') === null
+        && $usage->alertFor($usageMember, false, '') === null,
+    'From 90% the warning must also show every time the member opens Storage.'
+);
+$setStorage(99);
+assertTrue($usage->alertFor($usageMember, false, 'storage')['level'] === 98 && !$usage->isBlocked($usageMember, 'storage'),
+    'From 98% the final warning must show, but Storage stays open.');
+$setStorage(100);
+assertTrue(
+    $usage->isBlocked($usageMember, 'storage') && !$usage->isBlocked($usageMember, 'assistant')
+        && !$usage->isBlocked(['id' => $usageUser['id'], 'is_admin' => true], 'storage'),
+    'At 100% storage, Storage (not the Assistant) must be blocked for members, never for admins.'
+);
+$setStorage(10);
+$setTokens(950);
+assertTrue($usage->alertFor($usageMember, false, 'assistant')['resource'] === 'tokens' && $usage->alertFor($usageMember, false, 'assistant')['level'] === 90,
+    'Assistant token use must be warned about on the Assistant page from 90%.');
+$setTokens(1000);
+assertTrue($usage->isBlocked($usageMember, 'assistant') && !$usage->isBlocked($usageMember, 'storage'),
+    'With every Assistant token used, the Assistant must be blocked.');
+
+$usage->alertFor($usageMember, false, '');
+assertTrue($pdo->query('SELECT usage_blocked_since FROM users WHERE id = ' . (int) $usageUser['id'])->fetchColumn() !== null,
+    'Reaching 100% must record when the account was blocked.');
+$pdo->prepare('UPDATE users SET usage_blocked_since = :old WHERE id = :id')->execute(['old' => gmdate('Y-m-d H:i:s', time() - 29 * 86400), 'id' => $usageUser['id']]);
+assertTrue($usage->sweep() === 0, 'Accounts blocked for under 30 days must not be flagged.');
+$pdo->prepare('UPDATE users SET usage_blocked_since = :old WHERE id = :id')->execute(['old' => gmdate('Y-m-d H:i:s', time() - 31 * 86400), 'id' => $usageUser['id']]);
+assertTrue(
+    $usage->sweep() === 1 && in_array($usageUser['id'], array_map('intval', array_column($usage->flaggedAccounts(), 'id')), true)
+        && (int) $pdo->query('SELECT COUNT(*) FROM users WHERE id = ' . (int) $usageUser['id'])->fetchColumn() === 1,
+    'After 30 days at 100% the account must be flagged for admin review, and never deleted automatically.'
+);
+$setTokens(100);
+$usage->alertFor($usageMember, false, '');
+assertTrue(
+    $pdo->query('SELECT deletion_flagged_at FROM users WHERE id = ' . (int) $usageUser['id'])->fetchColumn() === null
+        && $pdo->query('SELECT usage_blocked_since FROM users WHERE id = ' . (int) $usageUser['id'])->fetchColumn() === null,
+    'Once the member is back under 100%, the block and the deletion flag must clear.'
+);
 
 $adminStorage = $pdo->prepare('SELECT storage_key FROM storage_accounts WHERE user_id = :user_id');
 $adminStorage->execute(['user_id' => $adminAuth['id']]);

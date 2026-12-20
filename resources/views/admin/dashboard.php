@@ -146,6 +146,25 @@
 
             </div>
 
+            <?php if (($flaggedAccounts ?? []) !== []): ?>
+                <section class="admin-panel plan-panel" id="marked-for-deletion">
+                    <p class="eyebrow">MARKED FOR DELETION</p>
+                    <h2><?= e((string) count($flaggedAccounts)) ?> account<?= count($flaggedAccounts) === 1 ? '' : 's' ?> at 100% for <?= App\Services\UsageLimitService::GRACE_DAYS ?>+ days</h2>
+                    <p class="field-hint">These members filled their storage or Assistant tokens and haven't upgraded in <?= App\Services\UsageLimitService::GRACE_DAYS ?> days. Nothing has been deleted; review each one in Members. The flag clears by itself if they upgrade or free up space.</p>
+                    <div class="team-member-list">
+                        <?php foreach ($flaggedAccounts as $flagged): ?>
+                            <div class="team-member-row">
+                                <div class="team-member-details">
+                                    <strong><?= e(trim($flagged['first_name'] . ' ' . $flagged['last_name'])) ?> · <?= e($flagged['email']) ?></strong>
+                                    <span>ID <?= e($flagged['user_id']) ?> · full since <?= e(substr((string) $flagged['usage_blocked_since'], 0, 10)) ?> · flagged <?= e(substr((string) $flagged['deletion_flagged_at'], 0, 10)) ?></span>
+                                </div>
+                                <a class="button button-small button-secondary" href="/admin?section=members&amp;q=<?= e(rawurlencode((string) $flagged['user_id'])) ?>">Review</a>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </section>
+            <?php endif; ?>
+
         <?php elseif ($section === 'members' && $members !== null): ?>
             <?php require __DIR__ . '/members.php'; ?>
         <?php elseif ($section === 'storage' && $usd !== null): ?>

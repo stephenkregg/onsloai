@@ -61,7 +61,15 @@ final class StorageController
         $driveService = new \App\Services\StorageDriveService($pdo, $storage);
         $drives = $driveService->drivesForUser((int) $user['id']);
         if ($drives === []) {
-            throw new RuntimeException('No storage drives are configured for this account.');
+            // Team Members see only drives their Host shares with them (none while suspended).
+            $membership = (new \App\Services\TeamService($pdo))->membership((int) $user['id']);
+            render('storage/no-drives', [
+                'title' => 'Storage',
+                'suspended' => $membership !== null && $membership['status'] === 'suspended',
+                'teamMember' => $membership !== null && $membership['role_key'] === 'member',
+            ]);
+
+            return;
         }
         $driveInput = $_GET['drive_id'] ?? '';
         $driveId = is_string($driveInput) ? filter_var($driveInput, FILTER_VALIDATE_INT) : false;

@@ -24,7 +24,7 @@ final class AdminController
     /** Settings, grouped into tabs. */
     public const SETTINGS_TABS = [
         'launch' => 'API Keys',
-        'plans' => 'Payment & Plans',
+        'plans' => 'Plans',
         'storage' => 'Storage',
         'calendars' => 'Calendars',
         'apps' => 'Apps & AppZone',
@@ -39,7 +39,7 @@ final class AdminController
     public const SECTIONS = [
         'overview' => ['System Overview', 'admin', true],
         'members' => ['Members', 'users', true],
-        'plans' => ['Plans & Prices', 'billing', true],
+        'plans' => ['Plans', 'billing', true],
         'tickets' => ['Support Tickets', 'headset', true],
         'remote' => ['Remote View', 'eye', true],
         'financial' => ['Financial', 'billing', true],
@@ -137,6 +137,12 @@ final class AdminController
             'terminalCommands' => \App\Services\AdminTerminalService::COMMANDS,
             'pinIsSet' => (new \App\Services\AdminPinService(app_db()))->isSet(),
             'healthFixReport' => $section === 'overview' ? $this->takeHealthFixReport() : null,
+            'flaggedAccounts' => $section === 'overview' ? (static function (): array {
+                $usage = new \App\Services\UsageLimitService(app_db());
+                $usage->sweep();
+
+                return $usage->flaggedAccounts();
+            })() : [],
             'site' => $section === 'overview' ? (function (): array {
                 $status = new \App\Services\SiteStatusService(app_db(), dirname(__DIR__, 3));
 
@@ -717,6 +723,11 @@ final class AdminController
             'demoUsers' => $tab === 'demo-users' ? $this->demoUsers()->list() : [],
             'demoAppCount' => $tab === 'demo-users' ? (new \App\Services\DemoAppService(app_db()))->count() : 0,
             'membershipPlans' => $tab === 'plans' ? (new MembershipPlanService(app_db()))->all() : [],
+            'planMemberCounts' => $tab === 'plans' ? array_map(
+                static fn (array $plan): int => (new MembershipPlanService(app_db()))->memberCount($plan['plan_key']),
+                array_column((new MembershipPlanService(app_db()))->all(), null, 'plan_key')
+            ) : [],
+            'editPlanKey' => $tab === 'plans' && is_string($_GET['edit'] ?? null) ? $_GET['edit'] : null,
             'settingsTabs' => self::SETTINGS_TABS,
             'groupInfo' => $this->settingsGroupInfo($tab),
             'pinIsSet' => (new \App\Services\AdminPinService(app_db()))->isSet(),
@@ -874,6 +885,55 @@ final class AdminController
         }
 
         redirect('/admin/settings?tab=plans');
+    }
+
+    public function setPlanAvailability(): void
+    {
+        $this->planAction(function (MembershipPlanService $plans, string $planKey, array $admin): string {
+            $available = ($_POST['enabled'] ?? '') === '1';
+            $plans->setAvailable($planKey, $available);
+            $this->auditSafely((int) $admin['id'], 'plan.availability', $planKey . ($available ? ' available' : ' hidden'));
+
+            return $plans->get($planKey)['display_name'] . ($available ? ' is now available to members.' : ' is hidden from members.');
+        });
+    }
+
+    public function duplicatePlan(): void
+    {
+        $newKey = null;
+        $this->planAction(function (MembershipPlanService $plans, string $planKey, array $admin) use (&$newKey): string {
+            $newKey = $plans->duplicate($planKey);
+            $this->auditSafely((int) $admin['id'], 'plan.duplicate', $planKey . ' → ' . $newKey);
+
+            return 'Copy created and hidden from members. Edit it below, then tick Available.';
+        }, static fn (): string => $newKey !== null ? '/admin/settings?tab=plans&edit=' . rawurlencode($newKey) : '/admin/settings?tab=plans');
+    }
+
+    public function deletePlan(): void
+    {
+        $this->planAction(function (MembershipPlanService $plans, string $planKey, array $admin): string {
+            $name = $plans->get($planKey)['display_name'];
+            $plans->delete($planKey);
+            $this->auditSafely((int) $admin['id'], 'plan.delete', $name . ' (' . $planKey . ')');
+
+            return $name . ' deleted.';
+        });
+    }
+
+    /** PIN-checked plan actions from the Plans list. */
+    private function planAction(callable $action, ?callable $redirectTo = null): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            set_flash_message('success', $action(new MembershipPlanService(app_db()), (string) ($_POST['plan_key'] ?? ''), $admin));
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect($redirectTo !== null ? $redirectTo() : '/admin/settings?tab=plans');
     }
 
     /** Reads the Create / Edit plan form. Prices arrive as dollars ("49.99"). @return array<string, mixed> */

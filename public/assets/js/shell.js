@@ -405,19 +405,11 @@
     render();
 }());
 
-// Storage warnings: show each level (80, 87, 92, 96, 98, 99%) once; "Storage is full" comes back every session.
+// Usage warnings: the server decides when to show them (sign-in, Storage/Assistant visits), so just open it.
 (function () {
     var alertBox = document.querySelector('[data-storage-alert]');
     if (!alertBox || typeof alertBox.showModal !== 'function') { return; }
-    var level = parseInt(alertBox.getAttribute('data-level') || '0', 10);
-    var key = level >= 100 ? 'onslo-storage-full-shown' : 'onslo-storage-warned-level';
-    var store = level >= 100 ? window.sessionStorage : window.localStorage;
-    var seen = 0;
-    try { seen = parseInt(store.getItem(key) || '0', 10); } catch (e) { seen = 0; }
-    if (seen >= level) { return; }
     alertBox.showModal();
-    var remember = function () { try { store.setItem(key, String(level)); } catch (e) { /* ignore */ } };
-    alertBox.addEventListener('close', remember);
     var close = alertBox.querySelector('[data-storage-alert-close]');
     if (close) { close.addEventListener('click', function () { alertBox.close(); }); }
 }());

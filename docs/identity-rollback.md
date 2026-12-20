@@ -89,3 +89,17 @@ ALTER TABLE team_members DROP COLUMN member_role;
 DELETE FROM platform_settings WHERE setting_key = 'developer_approval_required';
 DELETE FROM schema_migrations WHERE migration = '037_permissions_and_team_roles.php';
 ```
+
+## Plans list, Upgrade page and usage limits (`038_usage_limits.php`)
+
+Adds `users.usage_blocked_since` and `users.deletion_flagged_at`. Accounts are only ever *flagged* (after 30 days
+at 100% of storage or Assistant tokens); nothing is deleted automatically. The flag is checked whenever an admin
+opens System Overview, or daily with `php bin/console usage:sweep` from a cPanel cron job.
+
+Rolling back the code is enough. To remove the columns (back up first):
+
+```sql
+ALTER TABLE users DROP COLUMN deletion_flagged_at;
+ALTER TABLE users DROP COLUMN usage_blocked_since;
+DELETE FROM schema_migrations WHERE migration = '038_usage_limits.php';
+```

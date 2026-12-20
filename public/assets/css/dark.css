@@ -789,6 +789,18 @@ html[data-theme="dark"] .security-form input { border: 1px solid #343c46; color:
 html[data-theme="dark"] .two-factor-qr { background: #1a1a1a; }
 html[data-theme="dark"] .visually-hidden { border: 0; }
 html[data-theme="dark"] .team-member-action select { border: 1px solid #343c46; color: var(--ink); background: var(--surface); }
+html[data-theme="dark"] .usage-blocked { border: 1px solid var(--line); background: var(--surface); }
+html[data-theme="dark"] .plan-table th { color: var(--muted); border-bottom: 1px solid var(--line); }
+html[data-theme="dark"] .plan-table td { border-bottom: 1px solid var(--line); }
+html[data-theme="dark"] .plan-table tr.is-editing td { background: var(--blue-light); }
+html[data-theme="dark"] .plan-table-description { color: var(--muted); }
+html[data-theme="dark"] .plan-table-actions .icon-button { border: 1px solid var(--line); background: transparent; color: var(--muted); }
+html[data-theme="dark"] .plan-table-actions .icon-button:hover { color: var(--ink); border-color: #3a3f48; }
+html[data-theme="dark"] .plan-table-actions .icon-button-danger:hover { color: #dc2626; border-color: #dc2626; }
+@media (max-width: 760px) {
+html[data-theme="dark"] .plan-table tr { border-bottom: 1px solid var(--line); }
+html[data-theme="dark"] .plan-table td { border: 0; }
+}
 html[data-theme="dark"] .pin-input { border: 1px solid var(--line); }
 html[data-theme="dark"] body.offline-page { background: #181c24; }
 html[data-theme="dark"] .offline-card { border: 1px solid #333842; background: #1a1a1a; }

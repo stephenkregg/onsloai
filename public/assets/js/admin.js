@@ -56,6 +56,7 @@ document.addEventListener('submit', async (event) => {
     const submitter = event.submitter;
     const pin = await askForPin(form.dataset.confirm);
     if (pin === null) {
+        form.querySelectorAll('[data-revert-on-cancel]').forEach(function (box) { box.checked = !box.checked; });
         return;
     }
     let field = form.querySelector('input[name="pin"][data-pin-field]');
@@ -308,5 +309,13 @@ document.querySelectorAll('[data-plan-form]').forEach(function (form) {
             if (autoFilled && !isNaN(value)) { yearly.value = (value * 12).toFixed(2); }
         });
         yearly.addEventListener('input', function () { autoFilled = yearly.value === ''; });
+    }
+});
+
+// Checkboxes that save as soon as they change (e.g. a plan's Available box); the form's PIN prompt still runs.
+document.addEventListener('change', function (event) {
+    var box = event.target;
+    if (box instanceof HTMLInputElement && box.hasAttribute('data-submit-on-change') && box.form) {
+        box.form.requestSubmit();
     }
 });

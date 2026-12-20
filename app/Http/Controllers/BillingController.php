@@ -76,6 +76,52 @@ final class BillingController
         }
     }
 
+    /** Main menu → Upgrade: only plans above the member's current plan, plus extra storage and tokens. */
+    public function upgrade(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        $pdo = app_db();
+        $billing = $this->billingService($pdo);
+        $membership = $billing->membership((int) $user['id']);
+        $planService = new MembershipPlanService($pdo);
+        try {
+            $currentPlan = $planService->get($membership['plan_key']);
+        } catch (RuntimeException) {
+            $currentPlan = $planService->get('free');
+        }
+        $higher = array_values(array_filter(
+            $planService->available(),
+            static fn (array $plan): bool => MembershipPlanService::isPaid($plan) && $plan['price_cents'] > $currentPlan['price_cents']
+        ));
+
+        render('upgrade/index', [
+            'title' => 'Upgrade',
+            'user' => $user,
+            'plans' => $higher,
+            'currentPlan' => $currentPlan,
+            'membership' => $membership,
+            'hasActiveSubscription' => $membership['stripe_subscription_id'] !== null
+                && in_array($membership['status'], ['active', 'trialing', 'past_due'], true),
+            'usage' => (new \App\Services\UsageLimitService($pdo))->status((int) $user['id']),
+            'flashMessage' => take_flash_message(),
+        ]);
+    }
+
+    public function changePlan(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        try {
+            $this->billingService(app_db())->changeSubscriptionPlan((int) $user['id'], (string) ($_POST['plan_key'] ?? ''));
+            set_flash_message('success', 'Upgrade sent to Stripe. The prorated difference is charged now, and your new limits appear as soon as Stripe confirms (usually within a minute).');
+        } catch (RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/upgrade');
+    }
+
     /** Moves the account to another free plan. Paid plans go through Stripe Checkout instead. */
     public function chooseFreePlan(): void
     {
