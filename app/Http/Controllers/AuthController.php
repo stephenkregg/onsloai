@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\AccountEmailService;
 use App\Services\AuthenticationService;
+use App\Services\RateLimiter;
+use App\Services\SecurityEventService;
+use App\Services\SessionService;
+use App\Services\TwoFactorService;
 use App\Services\RegistrationService;
 use App\Services\StorageProvisioner;
 use App\Services\UserIdGenerator;
@@ -68,6 +73,13 @@ final class AuthController
         }
 
         $pdo = app_db();
+        $emails = new AccountEmailService($pdo);
+        $verify = $emails->verificationRequired();
+        if (!(new RateLimiter($pdo))->attempt(RateLimiter::key('register:ip', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), 10, 3600)) {
+            render('auth/register', ['title' => 'Create your account', 'errors' => ['email' => 'Too many sign-ups from this connection. Try again in an hour.'], 'old' => $input], 429);
+
+            return;
+        }
         $registration = new RegistrationService(
             $pdo,
             new UserIdGenerator($pdo),
@@ -84,6 +96,13 @@ final class AuthController
             );
         } catch (RuntimeException $exception) {
             if ($exception->getMessage() === 'An account with this email already exists.') {
+                if ($verify) {
+                    // Same answer as a new sign-up, so this form can't reveal who has an account.
+                    $emails->sendAlreadyRegistered($input['email']);
+                    render('auth/check-email', ['title' => 'Check your email', 'email' => $input['email']]);
+
+                    return;
+                }
                 render('auth/register', [
                     'title' => 'Create your account',
                     'errors' => ['email' => $exception->getMessage()],
@@ -96,6 +115,12 @@ final class AuthController
             throw $exception;
         } catch (PDOException $exception) {
             if ((string) $exception->getCode() === '23000' || (string) $exception->getCode() === '19') {
+                if ($verify) {
+                    $emails->sendAlreadyRegistered($input['email']);
+                    render('auth/check-email', ['title' => 'Check your email', 'email' => $input['email']]);
+
+                    return;
+                }
                 render('auth/register', [
                     'title' => 'Create your account',
                     'errors' => ['email' => 'An account with this email already exists.'],
@@ -108,10 +133,18 @@ final class AuthController
             throw $exception;
         }
 
-        session_regenerate_id(true);
-        $_SESSION['user_id'] = $user['id'];
-        unset($_SESSION['_csrf_token']);
-        redirect($this->postAuthPath());
+        if ($verify) {
+            try {
+                $pdo->prepare('UPDATE users SET email_verified_at = NULL WHERE id = :id')->execute(['id' => $user['id']]);
+            } catch (PDOException) {
+            }
+            $emails->sendVerification((int) $user['id']);
+            render('auth/check-email', ['title' => 'Check your email', 'email' => $input['email']]);
+
+            return;
+        }
+
+        $this->completeLogin($user);
     }
 
     public function showLogin(): void
@@ -121,7 +154,7 @@ final class AuthController
             redirect($this->postAuthPath());
         }
 
-        render('auth/login', ['title' => 'Sign in']);
+        render('auth/login', ['title' => 'Sign in', 'flashMessage' => take_flash_message()]);
     }
 
     public function login(): void
@@ -146,6 +179,13 @@ final class AuthController
             return;
         }
 
+        // Per-connection limit across all emails (the service also limits each email + connection pair).
+        if (!(new RateLimiter(app_db()))->attempt(RateLimiter::key('login:ip', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), 50, 900)) {
+            render('auth/login', ['title' => 'Sign in', 'errors' => ['form' => 'Email or password is incorrect, or sign-in is temporarily limited.'], 'old' => ['email' => $email]], 429);
+
+            return;
+        }
+
         $authentication = new AuthenticationService(app_db());
         $user = $authentication->attempt(
             $email,
@@ -154,6 +194,7 @@ final class AuthController
         );
 
         if ($user === null) {
+            (new SecurityEventService(app_db()))->log($this->userIdForEmail($email), 'login.failed');
             render('auth/login', [
                 'title' => 'Sign in',
                 'errors' => ['form' => $authentication->lastFailureWasSuspension
@@ -165,11 +206,199 @@ final class AuthController
             return;
         }
 
+        if ((new TwoFactorService(app_db()))->isEnabled((int) $user['id'])) {
+            session_regenerate_id(true);
+            $_SESSION['_two_factor_pending'] = ['user_id' => (int) $user['id'], 'expires' => time() + 300, 'tries' => 0];
+            redirect('/login/two-factor');
+        }
+
+        $this->completeLogin($user);
+    }
+
+    public function showTwoFactor(): void
+    {
+        if ($this->pendingTwoFactorUserId() === null) {
+            redirect('/login');
+        }
+        render('auth/two-factor', ['title' => 'Two-factor sign-in']);
+    }
+
+    public function verifyTwoFactor(): void
+    {
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $userId = $this->pendingTwoFactorUserId();
+        if ($userId === null) {
+            set_flash_message('error', 'Your sign-in timed out. Enter your email and password again.');
+            redirect('/login');
+        }
+        $pdo = app_db();
+        $result = (new TwoFactorService($pdo))->verify($userId, (string) ($_POST['code'] ?? ''));
+        if ($result === null) {
+            $_SESSION['_two_factor_pending']['tries']++;
+            (new SecurityEventService($pdo))->log($userId, 'login.two_factor_failed');
+            if ($_SESSION['_two_factor_pending']['tries'] >= 5) {
+                unset($_SESSION['_two_factor_pending']);
+                set_flash_message('error', 'Too many wrong codes. Enter your email and password again.');
+                redirect('/login');
+            }
+            render('auth/two-factor', ['title' => 'Two-factor sign-in', 'error' => 'That code did not work. Try the newest code from your app, or a recovery code.'], 422);
+
+            return;
+        }
+        unset($_SESSION['_two_factor_pending']);
+        $statement = $pdo->prepare('SELECT id, user_id, email, first_name, last_name FROM users WHERE id = :id');
+        $statement->execute(['id' => $userId]);
+        $user = $statement->fetch(\PDO::FETCH_ASSOC);
+        if ($user === false) {
+            redirect('/login');
+        }
+        if ($result === 'recovery') {
+            (new SecurityEventService($pdo))->log($userId, 'login.recovery_code_used');
+            set_flash_message('success', 'Signed in with a recovery code. You have ' . (new TwoFactorService($pdo))->recoveryCodesLeft($userId) . ' left; make new ones in Account → Security.');
+        }
+        $this->completeLogin($user);
+    }
+
+    public function showForgotPassword(): void
+    {
+        render('auth/forgot-password', ['title' => 'Reset your password', 'sent' => false]);
+    }
+
+    public function sendPasswordReset(): void
+    {
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $email = strtolower(trim((string) ($_POST['email'] ?? '')));
+        $limiter = new RateLimiter(app_db());
+        // The same answer appears whether or not the email has an account, and whether or not it was rate limited.
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+            && $limiter->attempt(RateLimiter::key('reset:ip', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), 10, 3600)
+            && $limiter->attempt(RateLimiter::key('reset:email', $email), 3, 3600)) {
+            (new AccountEmailService(app_db()))->requestPasswordReset($email);
+        }
+        render('auth/forgot-password', ['title' => 'Reset your password', 'sent' => true]);
+    }
+
+    public function showResetPassword(): void
+    {
+        $token = is_string($_GET['token'] ?? null) ? $_GET['token'] : '';
+        if (!(new AccountEmailService(app_db()))->resetTokenIsValid($token)) {
+            render('auth/forgot-password', ['title' => 'Reset your password', 'sent' => false, 'error' => 'That reset link has expired or was already used. Ask for a new one.'], 410);
+
+            return;
+        }
+        render('auth/reset-password', ['title' => 'Choose a new password', 'token' => $token]);
+    }
+
+    public function resetPassword(): void
+    {
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $token = (string) ($_POST['token'] ?? '');
+        $password = (string) ($_POST['password'] ?? '');
+        if (!hash_equals($password, (string) ($_POST['password_confirmation'] ?? ''))) {
+            render('auth/reset-password', ['title' => 'Choose a new password', 'token' => $token, 'error' => 'The passwords do not match.'], 422);
+
+            return;
+        }
+        try {
+            $userId = (new AccountEmailService(app_db()))->resetPassword($token, $password);
+        } catch (\InvalidArgumentException $exception) {
+            render('auth/reset-password', ['title' => 'Choose a new password', 'token' => $token, 'error' => $exception->getMessage()], 422);
+
+            return;
+        }
+        if ($userId === null) {
+            render('auth/forgot-password', ['title' => 'Reset your password', 'sent' => false, 'error' => 'That reset link has expired or was already used. Ask for a new one.'], 410);
+
+            return;
+        }
+        $_SESSION = [];
         session_regenerate_id(true);
-        $_SESSION['user_id'] = $user['id'];
-        unset($_SESSION['_launch_checklist_dismissed']);
-        unset($_SESSION['_csrf_token']);
+        set_flash_message('success', 'Your password was changed and every device was signed out. Sign in with your new password.');
+        redirect('/login');
+    }
+
+    /** Shown to signed-in members who still need to confirm their email address. */
+    public function showVerifyEmail(): void
+    {
+        $user = current_user();
+        if ($user === null) {
+            redirect('/login');
+        }
+        if ((new AccountEmailService(app_db()))->isVerified((int) $user['id'])) {
+            redirect($this->postAuthPath());
+        }
+        render('auth/verify-email', ['title' => 'Confirm your email', 'email' => (string) $user['email'], 'flashMessage' => take_flash_message()]);
+    }
+
+    public function resendVerification(): void
+    {
+        $user = current_user();
+        if ($user === null || !$this->validateCsrf()) {
+            redirect('/login');
+        }
+        $pdo = app_db();
+        if ((new RateLimiter($pdo))->attempt(RateLimiter::key('verify:user', (string) $user['id']), 3, 3600)) {
+            $status = (new AccountEmailService($pdo))->sendVerification((int) $user['id']);
+            set_flash_message($status === 'sent' ? 'success' : 'error', $status === 'sent'
+                ? 'We sent a new link to ' . $user['email'] . '.'
+                : 'The email could not be sent right now. Try again in a few minutes.');
+        } else {
+            set_flash_message('error', 'You asked for several links already. Check your inbox and spam folder, or try again in an hour.');
+        }
+        redirect('/verify-email');
+    }
+
+    public function confirmEmail(): void
+    {
+        $token = is_string($_GET['token'] ?? null) ? $_GET['token'] : '';
+        $userId = (new AccountEmailService(app_db()))->confirm($token);
+        $current = current_user();
+        if ($userId === null) {
+            set_flash_message('error', 'That confirmation link has expired or was already used.' . ($current !== null ? ' Ask for a new one below.' : ' Sign in to get a new one.'));
+            redirect($current !== null ? '/verify-email' : '/login');
+        }
+        set_flash_message('success', 'Your email address is confirmed.' . ($current === null ? ' Sign in to continue.' : ''));
+        // The link confirms the address only; it never signs anyone in, so two-factor can't be skipped.
+        redirect($current !== null && (int) $current['id'] === $userId ? $this->postAuthPath() : '/login');
+    }
+
+    /** @param array<string, mixed> $user */
+    private function completeLogin(array $user): void
+    {
+        session_regenerate_id(true);
+        $_SESSION['user_id'] = (int) $user['id'];
+        unset($_SESSION['_launch_checklist_dismissed'], $_SESSION['_csrf_token'], $_SESSION['_two_factor_pending']);
+        $pdo = app_db();
+        (new SessionService($pdo))->start((int) $user['id']);
+        (new SecurityEventService($pdo))->log((int) $user['id'], 'login.success', SecurityEventService::deviceLabel(SecurityEventService::userAgent()));
         redirect($this->postAuthPath());
+    }
+
+    private function pendingTwoFactorUserId(): ?int
+    {
+        $pending = $_SESSION['_two_factor_pending'] ?? null;
+        if (!is_array($pending) || !is_int($pending['user_id'] ?? null) || ($pending['expires'] ?? 0) < time()) {
+            unset($_SESSION['_two_factor_pending']);
+
+            return null;
+        }
+
+        return $pending['user_id'];
+    }
+
+    private function userIdForEmail(string $email): ?int
+    {
+        $statement = app_db()->prepare('SELECT id FROM users WHERE email = :email');
+        $statement->execute(['email' => $email]);
+        $id = $statement->fetchColumn();
+
+        return $id === false ? null : (int) $id;
     }
 
     /** Marks a pop-up notice as read (the OK button on admin messages). */
@@ -190,6 +419,11 @@ final class AuthController
             return;
         }
 
+        $loggedOut = current_user();
+        (new SessionService(app_db()))->end();
+        if ($loggedOut !== null) {
+            (new SecurityEventService(app_db()))->log((int) $loggedOut['id'], 'logout');
+        }
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
             $parameters = session_get_cookie_params();

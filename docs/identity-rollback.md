@@ -40,3 +40,30 @@ DELETE FROM schema_migrations WHERE migration = '035_plan_builder.php';
 Members on plans created in the plan builder should be moved back first
 (`UPDATE memberships SET plan_key = 'pro' WHERE plan_key NOT IN ('free','pro','admin') AND stripe_subscription_id IS NOT NULL;`),
 because older code only knows `free`, `pro` and `admin`.
+
+## Phase 2 — Account security (`036_account_security.php`)
+
+Adds to `users`: `email_verified_at` (set to `created_at` for every existing member, so nobody is asked to verify),
+`password_changed_at`, `two_factor_secret` (encrypted with `APP_KEY`), `two_factor_enabled_at`,
+`two_factor_recovery_codes` (hashed), `two_factor_last_step`.
+New tables: `account_tokens` (hashed email-link tokens), `user_sessions`, `rate_limit_hits`, `security_events`.
+
+Email verification is only enforced while Resend is configured and `APP_URL` is set, so a missing email
+provider can't lock new members out.
+
+Rolling back the code is enough; old code ignores the new columns and tables. Members who turned on
+two-factor would simply stop being asked for a code. To remove the schema (back up first):
+
+```sql
+DROP TABLE security_events;
+DROP TABLE rate_limit_hits;
+DROP TABLE user_sessions;
+DROP TABLE account_tokens;
+ALTER TABLE users DROP COLUMN two_factor_last_step;
+ALTER TABLE users DROP COLUMN two_factor_recovery_codes;
+ALTER TABLE users DROP COLUMN two_factor_enabled_at;
+ALTER TABLE users DROP COLUMN two_factor_secret;
+ALTER TABLE users DROP COLUMN password_changed_at;
+ALTER TABLE users DROP COLUMN email_verified_at;
+DELETE FROM schema_migrations WHERE migration = '036_account_security.php';
+```

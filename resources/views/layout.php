@@ -67,7 +67,7 @@ if ($navigation !== null) {
         in_array($currentPath, ['/apps', '/appzone'], true) => 'apps',
         $currentPath === '/appzone/app' && (int) ($appWindowMode ?? 1) === 2 => 'apps',
         $currentPath === '/help' || str_starts_with($currentPath, '/help/') => 'help',
-        in_array($currentPath, ['/settings', '/billing', '/profile'], true) => 'settings',
+        in_array($currentPath, ['/settings', '/billing', '/profile'], true) || str_starts_with($currentPath, '/account/') => 'settings',
         $currentPath === '/team' => 'team',
         $currentPath === '/wordbase' => 'wordbase',
         $currentPath === '/spreadsheets' => 'spreadsheets',
@@ -110,6 +110,7 @@ if ($navigation !== null) {
             ['label' => 'Workspace settings', 'href' => '/settings', 'icon' => 'gear'],
             ['label' => 'Billing', 'href' => '/billing', 'icon' => 'billing'],
             ['label' => 'Account profile', 'href' => '/profile', 'icon' => 'users'],
+            ['label' => 'Security', 'href' => '/account/security', 'icon' => 'lock'],
         ]],
         'team' => ['label' => 'Team', 'icon' => 'team', 'links' => [
             [
@@ -594,6 +595,10 @@ if ($navigation !== null) {
             </section>
         <?php endforeach; ?>
     </div>
+<?php endif; ?>
+<?php if ($user !== null && str_starts_with((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/account/security')): ?>
+    <script src="/assets/js/vendor/qrcode.js?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/js/vendor/qrcode.js') ?>" defer></script>
+    <script src="/assets/js/security.js?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/js/security.js') ?>" defer></script>
 <?php endif; ?>
 <?php if ($user !== null && $user['is_admin']): ?>
     <script src="/assets/js/admin.js?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/js/admin.js') ?>" defer></script>

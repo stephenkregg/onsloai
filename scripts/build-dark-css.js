@@ -191,6 +191,7 @@ ${SCOPE} dialog { background: var(--surface); color: var(--ink); }
 ${SCOPE} .sidebar-nav .nav-link[href="/admin"]:hover, ${SCOPE} .sidebar-nav .nav-link[href="/admin"].active { background: #7f1d1d; color: #fff; }
 ${SCOPE} .sidebar-nav .nav-link[href="/admin"]:hover svg, ${SCOPE} .sidebar-nav .nav-link[href="/admin"]:hover .icon-tile,
 ${SCOPE} .sidebar-nav .nav-link[href="/admin"].active svg, ${SCOPE} .sidebar-nav .nav-link[href="/admin"].active .icon-tile { color: #fff; }
+${SCOPE} .two-factor-qr { background: #fff; }
 `;
 
 const css = fs.readFileSync(sourcePath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import[^;]+;/g, '');
