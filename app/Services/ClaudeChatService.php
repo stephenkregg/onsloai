@@ -15,6 +15,8 @@ final class ClaudeChatService
     private const SYSTEM_PROMPT = 'You are ONSLO AI Assistant. Be helpful, accurate, and concise.';
 
     private readonly Closure $requester;
+    /** Web searches made by the last reply. */
+    public int $lastSearches = 0;
 
     /**
      * @param null|Closure(string, array<string, mixed>): array{status: int, body: string} $requester
@@ -40,7 +42,7 @@ final class ClaudeChatService
      * @param list<array{role: string, content: string}> $history
      * @param array{blocks: list<array<string, mixed>>, notes: list<string>, tokens: int}|null $attachments
      */
-    public function reply(array $history, string $prompt, ?array $attachments = null, bool $formatted = false): string
+    public function reply(array $history, string $prompt, ?array $attachments = null, bool $formatted = false, ?AssistantToolbox $toolbox = null, bool $webSearch = false, string $extraSystem = ''): string
     {
         $credentials = $this->integrationConfigs->requiredCredentials('claude');
         if ($attachments !== null && $attachments['notes'] !== []) {
@@ -61,62 +63,108 @@ final class ClaudeChatService
             }
         }
 
+        $system = $formatted ? self::SYSTEM_PROMPT . "\n\n" . AssistantFormatter::INSTRUCTIONS : self::SYSTEM_PROMPT;
+        if ($extraSystem !== '') {
+            $system .= "\n\n" . $extraSystem;
+        }
+        $tools = $toolbox !== null ? $toolbox->definitions() : [];
+        if ($webSearch) {
+            $tools[] = ['type' => 'web_search_20250305', 'name' => 'web_search', 'max_uses' => 5];
+        }
+        $usedTokens = 0;
+        $searches = 0;
+        $content = '';
+        $sources = [];
         try {
-            $result = ($this->requester)($credentials['api_key'], [
-                'model' => self::model(),
-                'max_tokens' => $formatted ? 4000 : 1000,
-                'system' => $formatted ? self::SYSTEM_PROMPT . "\n\n" . AssistantFormatter::INSTRUCTIONS : self::SYSTEM_PROMPT,
-                'messages' => $messages,
-            ]);
+            for ($round = 0; $round < 8; $round++) {
+                $payload = [
+                    'model' => self::model(),
+                    'max_tokens' => $formatted ? 4000 : 1000,
+                    'system' => $system,
+                    'messages' => $messages,
+                ];
+                if ($tools !== []) {
+                    $payload['tools'] = $tools;
+                }
+                $result = ($this->requester)($credentials['api_key'], $payload);
+                if ($result['status'] < 200 || $result['status'] >= 300) {
+                    if (stripos($result['body'], 'credit balance') !== false) {
+                        throw new RuntimeException('The Assistant is out of credit. The site owner needs to add funds to the Claude account (Claude Console → Billing).');
+                    }
+                    throw new RuntimeException(match ($result['status']) {
+                        401, 403 => 'The AI provider rejected its configured API key. Contact the administrator.',
+                        429, 529 => 'The AI provider is busy right now. Please try again shortly.',
+                        default => 'The AI provider could not complete your request. Please try again later.',
+                    });
+                }
+                try {
+                    $response = json_decode($result['body'], true, 512, JSON_THROW_ON_ERROR);
+                } catch (\JsonException) {
+                    throw new RuntimeException('The AI provider returned an empty or invalid response.');
+                }
+                $usage = is_array($response['usage'] ?? null) ? $response['usage'] : [];
+                if (!is_int($usage['input_tokens'] ?? null) || !is_int($usage['output_tokens'] ?? null)
+                    || $usage['input_tokens'] < 0 || $usage['output_tokens'] < 0) {
+                    throw new RuntimeException('The AI provider did not return valid token usage data.');
+                }
+                $usedTokens += $usage['input_tokens'] + $usage['output_tokens'];
+                $searches += (int) ($usage['server_tool_use']['web_search_requests'] ?? 0);
+                $blocks = is_array($response['content'] ?? null) ? $response['content'] : [];
+                $toolResults = [];
+                $roundText = '';
+                foreach ($blocks as $block) {
+                    if (!is_array($block)) {
+                        continue;
+                    }
+                    if (($block['type'] ?? null) === 'text' && is_string($block['text'] ?? null)) {
+                        $roundText .= $block['text'];
+                        foreach (is_array($block['citations'] ?? null) ? $block['citations'] : [] as $citation) {
+                            if (is_string($citation['url'] ?? null) && preg_match('#\Ahttps?://#', $citation['url']) === 1) {
+                                $sources[$citation['url']] = (string) ($citation['title'] ?? $citation['url']);
+                            }
+                        }
+                    } elseif (($block['type'] ?? null) === 'tool_use' && $toolbox !== null) {
+                        $toolResults[] = [
+                            'type' => 'tool_result',
+                            'tool_use_id' => (string) $block['id'],
+                            'content' => $toolbox->run((string) $block['name'], is_array($block['input'] ?? null) ? $block['input'] : []),
+                        ];
+                    }
+                }
+                $stop = (string) ($response['stop_reason'] ?? '');
+                if ($stop === 'tool_use' && $toolResults !== []) {
+                    $messages[] = ['role' => 'assistant', 'content' => $blocks];
+                    $messages[] = ['role' => 'user', 'content' => $toolResults];
+                    continue;
+                }
+                if ($stop === 'pause_turn') {
+                    $messages[] = ['role' => 'assistant', 'content' => $blocks];
+                    continue;
+                }
+                $content = $roundText;
+                break;
+            }
         } catch (RuntimeException $exception) {
             $this->release($reservationId);
             throw $exception;
         }
 
-        if ($result['status'] < 200 || $result['status'] >= 300) {
-            $this->release($reservationId);
-            if (stripos($result['body'], 'credit balance') !== false) {
-                throw new RuntimeException('The Assistant is out of credit. The site owner needs to add funds to the Claude account (Claude Console → Billing).');
-            }
-            $message = match ($result['status']) {
-                401, 403 => 'The AI provider rejected its configured API key. Contact the administrator.',
-                429, 529 => 'The AI provider is busy right now. Please try again shortly.',
-                default => 'The AI provider could not complete your request. Please try again later.',
-            };
-            throw new RuntimeException($message);
-        }
-
-        try {
-            $response = json_decode($result['body'], true, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException) {
-            $this->release($reservationId);
-            throw new RuntimeException('The AI provider returned an empty or invalid response.');
-        }
-
-        $content = '';
-        foreach (is_array($response['content'] ?? null) ? $response['content'] : [] as $block) {
-            if (is_array($block) && ($block['type'] ?? null) === 'text' && is_string($block['text'] ?? null)) {
-                $content .= $block['text'];
-            }
-        }
         if (trim($content) === '') {
             $this->release($reservationId);
             throw new RuntimeException('The AI provider returned an empty or invalid response.');
         }
+        if ($sources !== []) {
+            $content = rtrim($content) . "\n\n**Sources**\n" . implode("\n", array_map(
+                static fn (string $url, string $title): string => '- [' . str_replace([']', '['], '', $title) . '](' . $url . ')',
+                array_keys($sources),
+                array_values($sources)
+            ));
+        }
+        $this->lastSearches = $searches;
 
         if ($this->budgetService !== null && $this->userId !== null && $reservationId !== null) {
-            $usage = $response['usage'] ?? [];
-            if (!is_array($usage) || !is_int($usage['input_tokens'] ?? null)
-                || !is_int($usage['output_tokens'] ?? null)
-                || $usage['input_tokens'] < 0 || $usage['output_tokens'] < 0) {
-                $this->release($reservationId);
-                throw new RuntimeException('The AI provider did not return valid token usage data.');
-            }
-            $this->budgetService->settle(
-                $this->userId,
-                $reservationId,
-                $usage['input_tokens'] + $usage['output_tokens']
-            );
+            // Each web search also uses 1,000 of the member's tokens (searches cost the site extra).
+            $this->budgetService->settle($this->userId, $reservationId, $usedTokens + $searches * 1000);
         }
 
         return trim($content);

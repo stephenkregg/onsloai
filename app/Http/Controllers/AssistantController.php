@@ -9,6 +9,7 @@ use App\Services\AssistantAttachmentService;
 use App\Services\AssistantFormatter;
 use App\Services\AssistantImageService;
 use App\Services\AssistantProjectService;
+use App\Services\AssistantToolbox;
 use App\Services\ApiSecretCipher;
 use App\Services\IntegrationConfigService;
 use App\Services\ClaudeChatService;
@@ -295,10 +296,19 @@ final class AssistantController
         $integrations = new IntegrationConfigService($pdo, new ApiSecretCipher());
         $claudeKey = $integrations->credentials('claude')['api_key'] ?? '';
         $openAiKey = $integrations->credentials('openai')['api_key'] ?? '';
+        $toolbox = new AssistantToolbox($pdo, (int) $user['id'], $conversationId);
         try {
             if ($claudeKey !== '' || $openAiKey === '') {
                 $service = new ClaudeChatService($integrations, budgetService: $budgetService, userId: $user['id']);
-                $reply = $service->reply($history, $prompt, $attached !== [] ? $attachmentService->forClaude($attached) : null, true);
+                $reply = $service->reply(
+                    $history,
+                    $prompt,
+                    $attached !== [] ? $attachmentService->forClaude($attached) : null,
+                    true,
+                    $toolbox,
+                    strtolower((string) \App\Support\Env::get('ASSISTANT_WEB_SEARCH', 'on')) !== 'off',
+                    $this->assistantContext($user)
+                );
             } else {
                 if ($attached !== []) {
                     throw new RuntimeException('Attachments need the Claude key in Admin → Settings → Integrations.');
@@ -322,6 +332,11 @@ final class AssistantController
                 return "\n\n_" . $exception->getMessage() . "_\n\n";
             }
         }, $reply) ?? $reply;
+
+        // Actions waiting for the member's OK appear as cards under the answer.
+        foreach ($toolbox->pendingActions() as $actionId) {
+            $reply .= "\n<action id=\"" . $actionId . "\"/>";
+        }
 
         $now = gmdate('Y-m-d H:i:s');
         $isPgsql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql';
@@ -361,6 +376,10 @@ final class AssistantController
             }
             $attachmentService->attachTo(array_map(static fn (array $row): int => (int) $row['id'], $attached), (int) $user['id'], $conversationId, $messageIds['user']);
             $attachmentService->attachTo($generated, (int) $user['id'], $conversationId, $messageIds['assistant']);
+            if ($toolbox->pendingActions() !== []) {
+                $pdo->prepare('UPDATE ai_pending_actions SET conversation_id = :conversation_id WHERE user_id = :user_id AND id IN (' . implode(',', $toolbox->pendingActions()) . ')')
+                    ->execute(['conversation_id' => $conversationId, 'user_id' => $user['id']]);
+            }
             $updateConversation = $pdo->prepare(
                 'UPDATE ai_conversations SET updated_at = :updated_at WHERE id = :id AND user_id = :user_id'
             );
@@ -386,6 +405,74 @@ final class AssistantController
             ]);
         }
         redirect('/assistant?conversation=' . $conversationId);
+    }
+
+    /** The member pressed Confirm / Send or Cancel on an action card. */
+    public function action(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        $token = $_POST['_token'] ?? null;
+        if (!Csrf::isValid(is_string($token) ? $token : null)) {
+            $this->json(['ok' => false, 'error' => 'This page expired. Refresh it and try again.'], 419);
+        }
+        $toolbox = new AssistantToolbox(app_db(), (int) $user['id']);
+        $actionId = (int) ($_POST['action_id'] ?? 0);
+        try {
+            if (($_POST['decision'] ?? '') === 'confirm') {
+                $toolbox->confirm($actionId);
+            } else {
+                $toolbox->cancel($actionId);
+            }
+            $ok = true;
+            $error = null;
+        } catch (\InvalidArgumentException|\JsonException $exception) {
+            $ok = false;
+            $error = $exception->getMessage();
+        }
+        try {
+            $action = $toolbox->action($actionId);
+        } catch (\InvalidArgumentException) {
+            $this->json(['ok' => false, 'error' => 'That action is not available.'], 404);
+        }
+        ob_start();
+        require dirname(__DIR__, 3) . '/resources/views/assistant/action.php';
+        $this->json(['ok' => $ok, 'error' => $error, 'html' => (string) ob_get_clean()]);
+    }
+
+    /** Thumbs up or down on an answer. */
+    public function feedback(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        $token = $_POST['_token'] ?? null;
+        if (!Csrf::isValid(is_string($token) ? $token : null)) {
+            $this->json(['ok' => false], 419);
+        }
+        $pdo = app_db();
+        $message = $this->ownedMessage($pdo, (int) $user['id'], (int) ($_POST['message_id'] ?? 0));
+        $rating = (string) ($_POST['rating'] ?? '');
+        if ($message === null || !in_array($rating, ['up', 'down', 'none'], true)) {
+            $this->json(['ok' => false], 422);
+        }
+        $pdo->prepare('DELETE FROM ai_feedback WHERE user_id = :user_id AND message_id = :message_id')
+            ->execute(['user_id' => $user['id'], 'message_id' => $message['id']]);
+        if ($rating !== 'none') {
+            $pdo->prepare('INSERT INTO ai_feedback (user_id, message_id, rating, created_at) VALUES (:user_id, :message_id, :rating, :now)')
+                ->execute(['user_id' => $user['id'], 'message_id' => $message['id'], 'rating' => $rating, 'now' => gmdate('Y-m-d H:i:s')]);
+        }
+        $this->json(['ok' => true, 'rating' => $rating]);
+    }
+
+    /** What the AI is told about the member and the date, so it can plan dates correctly. */
+    private function assistantContext(array $user): string
+    {
+        $timezone = date_default_timezone_get();
+        $now = new \DateTimeImmutable('now', new \DateTimeZone($timezone));
+
+        return 'Member: ' . $user['first_name'] . '. Today is ' . $now->format('l, F j, Y') . ' and the time is ' . $now->format('H:i') . ' (' . $timezone . ").\n"
+            . "You can use the tools to read and change the member's own ONSLO Calendar, find their team contacts and search, read or prepare Messenger messages. "
+            . "Work out exact dates yourself (for example 'next Friday'). Sending a message, changing or cancelling an event only happens after the member presses the button on the card under your answer: never say it is done. "
+            . "When you use web search, rely on what you found, say when information may be out of date, and never invent sources. "
+            . 'You cannot see or change website code, settings, servers, databases or other members\' data; politely decline such requests.';
     }
 
     /** An attached or created file, for its owner or anyone holding the answer's share link. */
