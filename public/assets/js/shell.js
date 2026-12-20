@@ -453,3 +453,24 @@ document.addEventListener('submit', function (event) {
         event.preventDefault();
     }
 });
+
+// Member pages: forms marked data-confirm ask first, and file pickers marked data-submit-on-change send right away.
+// (Admins get the same from admin.js, which also handles the Admin PIN, so this stays out of its way.)
+(function () {
+    var adminScript = function () { return document.querySelector('script[src^="/assets/js/admin.js"]') !== null; };
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (adminScript() || !(form instanceof HTMLFormElement) || !form.hasAttribute('data-confirm') || form.hasAttribute('data-pin')) {
+            return;
+        }
+        if (!window.confirm(form.getAttribute('data-confirm'))) {
+            event.preventDefault();
+        }
+    });
+    document.addEventListener('change', function (event) {
+        var input = event.target;
+        if (!adminScript() && input instanceof HTMLInputElement && input.hasAttribute('data-submit-on-change') && input.form) {
+            input.form.requestSubmit();
+        }
+    });
+})();

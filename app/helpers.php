@@ -131,7 +131,7 @@ const ICON_TILE_COLORS = [
     'bell' => 'amber', 'headset' => 'pink', 'overview' => 'purple', 'clock' => 'cyan', 'weather' => 'sky',
     'pages' => 'fuchsia', 'apps' => 'blue', 'widgets' => 'violet', 'more' => 'slate', 'copy' => 'teal',
     'trash' => 'rose', 'note' => 'stone', 'window' => 'indigo', 'link' => 'sky', 'home' => 'orange',
-    'star' => 'amber', 'heart' => 'rose', 'globe' => 'emerald', 'folder' => 'cyan', 'users' => 'purple', 'team' => 'purple',
+    'star' => 'amber', 'heart' => 'rose', 'globe' => 'emerald', 'folder' => 'cyan', 'users' => 'purple', 'team' => 'purple', 'contacts' => 'teal',
     'admin' => 'red', 'lock' => 'red', 'terminal' => 'slate', 'activity' => 'green', 'eye' => 'blue', 'search' => 'slate', 'welcome' => 'pink', 'app' => 'slate', 'logout' => 'gray',
 ];
 

@@ -151,7 +151,7 @@ $testCalendar = (int) $pdo->lastInsertId();
 $toolbox = new App\Services\AssistantToolbox($pdo, $teamHost);
 $toolNames = array_column($toolbox->definitions(), 'name');
 assertTrue(
-    $toolNames === ['calendar_list_calendars', 'calendar_list_events', 'calendar_create_event', 'calendar_update_event', 'calendar_delete_event', 'contacts_find', 'messenger_search', 'messenger_read', 'messenger_send'],
+    $toolNames === ['calendar_list_calendars', 'calendar_list_events', 'calendar_create_event', 'calendar_update_event', 'calendar_delete_event', 'contacts_find', 'contacts_add', 'contacts_update', 'messenger_search', 'messenger_read', 'messenger_send'],
     'The Assistant may only use the approved list of actions.'
 );
 assertTrue(str_contains($toolbox->run('run_shell', ['command' => 'rm -rf /']), 'not available') && str_contains($toolbox->run('read_file', ['path' => '.env']), 'not available'), 'Anything outside the list must be refused.');
@@ -215,4 +215,35 @@ $loopClaude = new App\Services\ClaudeChatService($integrations, static function 
 });
 $loopReply = $loopClaude->reply([], 'What do I have in March 2031?', null, true, $toolbox, true);
 assertTrue(str_starts_with($loopReply, 'You have Team sync.') && str_contains($loopReply, '[Example](https://example.com/a)') && $loopClaude->lastSearches === 1, 'The Assistant must use actions, then answer with its sources.');
+putenv('APP_KEY');
+
+// Contacts: private to each member, vCard import/export, the Assistant finds and messages through them.
+putenv('APP_KEY=base64:' . base64_encode(random_bytes(32)));
+$contactsService = new App\Services\ContactService($pdo);
+$samId = $contactsService->save($teamHost, ['name' => 'Sam Accountant', 'email' => $teamMate['email'], 'phone' => '+1 (555) 010-2000', 'company' => 'Books & Co']);
+$sam = $contactsService->find($teamHost, $samId);
+assertTrue($sam['email'] === mb_strtolower($teamMate['email']) && (int) $sam['member_user_id'] === (int) $teamMate['id'], 'A contact with a team member\'s email must be linked to them.');
+assertTrue($contactsService->find((int) $teamMate['id'], $samId) === null && $contactsService->list((int) $teamMate['id'], 'Sam') === [], 'Contacts must be private to their owner.');
+$badEmail = false;
+try {
+    $contactsService->save($teamHost, ['name' => 'Bad', 'email' => 'not an email']);
+} catch (InvalidArgumentException) {
+    $badEmail = true;
+}
+assertTrue($badEmail, 'Contacts must check email addresses.');
+$imported = $contactsService->importVcard($teamHost, "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\nEMAIL;TYPE=work:ada@example.org\r\nTEL:+44 20 7946 0000\r\nORG:Analytical;Engines\r\nEND:VCARD\r\nBEGIN:VCARD\r\nN:Hopper;Grace;;;\r\nEND:VCARD\r\n");
+assertTrue($imported === 2 && count($contactsService->list($teamHost, 'ada')) === 1 && count($contactsService->list($teamHost, 'grace')) === 1, 'vCard files must import.');
+assertTrue(str_contains($contactsService->exportVcard($teamHost), "FN:Ada Lovelace\r\nEMAIL:ada@example.org"), 'Contacts must export as a vCard file.');
+$contactsService->setFavorite($teamHost, $samId, true);
+assertTrue(count($contactsService->list($teamHost, '', true)) === 1, 'Favorites must be listed.');
+$contactBox = new App\Services\AssistantToolbox($pdo, $teamHost);
+$foundContact = json_decode($contactBox->run('contacts_find', ['name' => 'lovelace']), true);
+assertTrue(($foundContact['people'][0]['email'] ?? '') === 'ada@example.org', 'The Assistant must find saved contacts.');
+$addedByAi = json_decode($contactBox->run('contacts_add', ['name' => 'Bob Builder', 'phone' => '555-0100']), true);
+json_decode($contactBox->run('contacts_update', ['contact_id' => $addedByAi['contact_id'], 'company' => 'Fix It Ltd']), true);
+assertTrue($contactsService->find($teamHost, (int) $addedByAi['contact_id'])['company'] === 'Fix It Ltd' && $contactsService->find($teamHost, (int) $addedByAi['contact_id'])['phone'] === '555-0100', 'The Assistant must add and update contacts.');
+assertTrue(str_contains((new App\Services\AssistantToolbox($pdo, (int) $teamMate['id']))->run('contacts_update', ['contact_id' => $samId, 'name' => 'Hacked']), 'not available'), 'The Assistant cannot change another member\'s contacts.');
+$contactBox->run('messenger_send', ['to' => 'Sam Accountant', 'subject' => 'Receipts', 'body' => 'Sending them today.']);
+$samAction = json_decode((string) $pdo->query('SELECT payload FROM ai_pending_actions ORDER BY id DESC LIMIT 1')->fetchColumn(), true);
+assertTrue((int) $samAction['to_user_id'] === (int) $teamMate['id'], 'Messages can be addressed to a saved contact who is on the team.');
 putenv('APP_KEY');
