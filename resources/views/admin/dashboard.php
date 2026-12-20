@@ -278,7 +278,7 @@
             <div class="admin-settings-links">
                 <?php foreach ([
                     ['/admin/settings?tab=launch', 'API Keys', 'Claude, Stripe, Resend, and Cloudflare R2 keys', 'admin'],
-                    ['/admin/settings?tab=plans', 'Payment & Plans', 'Membership prices, storage, and team seats', 'billing'],
+                    ['/admin/settings?tab=plans', 'Plans', 'Membership prices, storage, and team seats', 'billing'],
                     ['/admin/settings?tab=demo-users', 'Demo Users', 'Add or remove test accounts', 'users'],
                     ['/admin/appzone', 'AppZone', 'App catalog and publishing', 'appzone'],
                 ] as [$href, $label, $hint, $iconName]): ?>

@@ -22,7 +22,7 @@ final class MembershipPlanService
     ];
 
     /**
-     * Every plan, cheapest first. Plans are created and edited in Admin → Settings → Payment & Plans;
+     * Every plan, cheapest first. Plans are created and edited in Admin → Settings → Plans;
      * nothing about prices or limits is hardcoded.
      *
      * @return list<array<string, mixed>>

@@ -25,7 +25,7 @@ final class StripeBillingService
         $this->stripe = new StripeApiClient($integrations, $requester);
     }
 
-    /** Starts Stripe Checkout for any paid plan made in Admin → Settings → Payment & Plans. $period is "month" or "year". */
+    /** Starts Stripe Checkout for any paid plan made in Admin → Settings → Plans. $period is "month" or "year". */
     public function createCheckoutSession(int $userId, string $email, string $name, string $planKey = 'pro', string $period = 'month'): string
     {
         $plans = new MembershipPlanService($this->pdo);

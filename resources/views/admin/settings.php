@@ -198,7 +198,7 @@
                     <dt><?= e($plan['display_name']) ?></dt><dd><?= e($gbText((int) $plan['storage_quota_bytes'])) ?><?= $plan['plan_key'] === 'admin' ? ' (Super Admin)' : '' ?></dd>
                 <?php endforeach; ?>
             </dl>
-            <p class="field-hint">Change these on <a href="/admin/settings?tab=plans">Payment &amp; Plans</a>. See actual use on <a href="/admin?section=storage">USD (User Storage Drives)</a>.</p>
+            <p class="field-hint">Change these on <a href="/admin/settings?tab=plans">Plans</a>. See actual use on <a href="/admin?section=storage">USD (User Storage Drives)</a>.</p>
         </div>
     </section>
     <section class="admin-panel settings-group">

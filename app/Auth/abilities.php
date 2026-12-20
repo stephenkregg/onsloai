@@ -18,7 +18,7 @@ Gate::define('admin.access', [AdminPolicy::class, 'access']);
 Gate::define('developer.access', [DeveloperPolicy::class, 'access']);
 Gate::define('developer.app.manage', [DeveloperPolicy::class, 'manageApp']);
 
-// Membership plan features (Admin → Settings → Payment & Plans)
+// Membership plan features (Admin → Settings → Plans)
 Gate::define('plan.feature', [PlanPolicy::class, 'feature']);
 
 // Storage drives: ownership, team sharing and per-member read/write
