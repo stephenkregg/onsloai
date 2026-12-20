@@ -144,6 +144,7 @@ assertTrue(
         '033_storage_folder_permissions.php',
         '034_appzone_packages.php',
         '035_plan_builder.php',
+        '036_account_security.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -2278,6 +2279,129 @@ assertTrue(
     $auth->attempt('test.user@example.com', 'correct horse battery staple', '192.0.2.11') !== null,
     'Login throttling must not block a different client address.'
 );
+
+// ---------- Account security (email links, password reset, sessions, rate limits, two-factor) ----------
+$_SESSION = [];
+$appUrlBeforeSecurity = getenv('APP_URL');
+putenv('APP_URL='); // No real emails from the test run.
+$securityOwner = $teamTestUser('security.owner@example.com', 'Sec', 'Owner');
+$securityOther = $teamTestUser('security.other@example.com', 'Other', 'Person');
+$tokens = new App\Services\AccountTokenService($pdo);
+$oneTimeToken = $tokens->issue($securityOwner['id'], App\Services\AccountTokenService::RESET_PASSWORD, 3600);
+assertTrue(
+    $tokens->consume(App\Services\AccountTokenService::RESET_PASSWORD, $oneTimeToken)['user_id'] === $securityOwner['id']
+        && $tokens->consume(App\Services\AccountTokenService::RESET_PASSWORD, $oneTimeToken) === null
+        && $tokens->consume(App\Services\AccountTokenService::VERIFY_EMAIL, $tokens->issue($securityOwner['id'], App\Services\AccountTokenService::RESET_PASSWORD, 3600)) === null,
+    'Email links must work once, and only for the purpose they were made for.'
+);
+$expiredToken = $tokens->issue($securityOwner['id'], App\Services\AccountTokenService::RESET_PASSWORD, 3600);
+$pdo->exec("UPDATE account_tokens SET expires_at = '2000-01-01 00:00:00'");
+assertTrue($tokens->consume(App\Services\AccountTokenService::RESET_PASSWORD, $expiredToken) === null, 'Expired links must be refused.');
+assertTrue(
+    (int) $pdo->query("SELECT COUNT(*) FROM account_tokens WHERE token_hash = '" . $expiredToken . "'")->fetchColumn() === 0,
+    'Only hashes of email-link tokens may be stored.'
+);
+
+$accountEmails = new App\Services\AccountEmailService($pdo);
+$tokensBefore = (int) $pdo->query('SELECT COUNT(*) FROM account_tokens')->fetchColumn();
+$accountEmails->requestPasswordReset('nobody.here@example.com');
+assertTrue(
+    (int) $pdo->query('SELECT COUNT(*) FROM account_tokens')->fetchColumn() === $tokensBefore,
+    'Asking to reset an unknown email must quietly do nothing (no account enumeration).'
+);
+
+$sessions = new App\Services\SessionService($pdo);
+$sessions->start($securityOwner['id']);
+$ownerSessionKey = $_SESSION['_session_key'];
+assertTrue($sessions->isValid($securityOwner['id']), 'A new session must be valid.');
+assertTrue(!$sessions->isValid($securityOther['id']), 'A session must not be usable for another account.');
+$_SESSION = [];
+$sessions->start($securityOther['id']);
+$otherSessionId = (int) $pdo->query('SELECT id FROM user_sessions WHERE user_id = ' . (int) $securityOther['id'])->fetchColumn();
+$_SESSION = ['_session_key' => $ownerSessionKey];
+assertTrue(!$sessions->revoke($securityOwner['id'], $otherSessionId), 'Members must not be able to sign out another member\'s session (IDOR).');
+$_SESSION = ['_session_key' => 'x'];
+assertTrue(!$sessions->isValid($securityOwner['id']), 'An unknown session key must be refused.');
+$_SESSION = ['_session_key' => $ownerSessionKey];
+$resetToken = $tokens->issue($securityOwner['id'], App\Services\AccountTokenService::RESET_PASSWORD, 3600);
+$shortRejected = false;
+try {
+    $accountEmails->resetPassword($resetToken, 'short');
+} catch (InvalidArgumentException) {
+    $shortRejected = true;
+}
+assertTrue($shortRejected, 'Password reset must enforce the password length rule.');
+assertTrue($accountEmails->resetPassword($resetToken, 'A-brand-new-password-42') === $securityOwner['id'], 'A valid reset link must set the new password.');
+$newHash = (string) $pdo->query('SELECT password_hash FROM users WHERE id = ' . (int) $securityOwner['id'])->fetchColumn();
+assertTrue(
+    password_verify('A-brand-new-password-42', $newHash) && !$sessions->isValid($securityOwner['id'])
+        && $accountEmails->resetPassword($resetToken, 'Another-password-123') === null,
+    'A password reset must change the password, sign out every session, and not work twice.'
+);
+
+$pdo->prepare('UPDATE users SET email_verified_at = NULL WHERE id = :id')->execute(['id' => $securityOther['id']]);
+assertTrue(!$accountEmails->isVerified($securityOther['id']), 'New members start unverified.');
+$verifyToken = $tokens->issue($securityOther['id'], App\Services\AccountTokenService::VERIFY_EMAIL, 3600, $securityOther['email']);
+$pdo->prepare('UPDATE users SET email = :email WHERE id = :id')->execute(['email' => 'changed.other@example.com', 'id' => $securityOther['id']]);
+assertTrue($accountEmails->confirm($verifyToken) === null && !$accountEmails->isVerified($securityOther['id']),
+    'A confirmation link must only confirm the address it was sent to.');
+$verifyToken = $tokens->issue($securityOther['id'], App\Services\AccountTokenService::VERIFY_EMAIL, 3600, 'changed.other@example.com');
+assertTrue($accountEmails->confirm($verifyToken) === $securityOther['id'] && $accountEmails->isVerified($securityOther['id']),
+    'A valid confirmation link must mark the email verified.');
+
+$limiter = new App\Services\RateLimiter($pdo);
+$limitBucket = App\Services\RateLimiter::key('test', 'bucket');
+assertTrue(
+    $limiter->attempt($limitBucket, 3, 60) && $limiter->attempt($limitBucket, 3, 60) && $limiter->attempt($limitBucket, 3, 60)
+        && !$limiter->attempt($limitBucket, 3, 60),
+    'Rate limits must refuse attempts past the limit.'
+);
+
+$previousAppKey = getenv('APP_KEY');
+if (!is_string($previousAppKey) || $previousAppKey === '') {
+    putenv('APP_KEY=base64:' . base64_encode(random_bytes(32)));
+}
+$twoFactor = new App\Services\TwoFactorService($pdo);
+$secret = App\Services\TwoFactorService::newSecret();
+$wrongCodeRejected = false;
+try {
+    $twoFactor->enable($securityOwner['id'], $secret, '000000' === App\Services\TwoFactorService::codeAt($secret, intdiv(time(), 30)) ? '111111' : '000000');
+} catch (InvalidArgumentException) {
+    $wrongCodeRejected = true;
+}
+assertTrue($wrongCodeRejected && !$twoFactor->isEnabled($securityOwner['id']), 'Two-factor must not turn on without a correct code.');
+$recovery = $twoFactor->enable($securityOwner['id'], $secret, App\Services\TwoFactorService::codeAt($secret, intdiv(time(), 30)));
+$storedSecret = (string) $pdo->query('SELECT two_factor_secret FROM users WHERE id = ' . (int) $securityOwner['id'])->fetchColumn();
+assertTrue($twoFactor->isEnabled($securityOwner['id']) && count($recovery) === 8 && !str_contains($storedSecret, $secret),
+    'Two-factor must turn on with a correct code, give 8 recovery codes and store the secret encrypted.');
+assertTrue(
+    $twoFactor->verify($securityOwner['id'], App\Services\TwoFactorService::codeAt($secret, intdiv(time(), 30))) === null,
+    'A two-factor code must not work twice (replay).'
+);
+assertTrue(
+    $twoFactor->verify($securityOwner['id'], App\Services\TwoFactorService::codeAt($secret, intdiv(time(), 30) + 1)) === 'code'
+        && $twoFactor->verify($securityOther['id'], App\Services\TwoFactorService::codeAt($secret, intdiv(time(), 30) + 1)) === null,
+    'A fresh two-factor code must work for its own account only.'
+);
+assertTrue(
+    $twoFactor->verify($securityOwner['id'], strtolower($recovery[0])) === 'recovery'
+        && $twoFactor->verify($securityOwner['id'], $recovery[0]) === null
+        && $twoFactor->recoveryCodesLeft($securityOwner['id']) === 7,
+    'Each recovery code must work exactly once.'
+);
+$twoFactor->disable($securityOwner['id']);
+assertTrue(!$twoFactor->isEnabled($securityOwner['id']), 'Two-factor must turn off.');
+if (!is_string($previousAppKey) || $previousAppKey === '') {
+    putenv('APP_KEY');
+}
+(new App\Services\SecurityEventService($pdo))->log($securityOwner['id'], 'password.changed');
+assertTrue(
+    (new App\Services\SecurityEventService($pdo))->recentForUser($securityOwner['id'])[0]['event_type'] === 'password.changed'
+        && !in_array('password.changed', array_column((new App\Services\SecurityEventService($pdo))->recentForUser($securityOther['id']), 'event_type'), true),
+    'Security events must be recorded per account and never shown to other members.'
+);
+$_SESSION = [];
+putenv('APP_URL=' . (is_string($appUrlBeforeSecurity) ? $appUrlBeforeSecurity : ''));
 
 $adminStorage = $pdo->prepare('SELECT storage_key FROM storage_accounts WHERE user_id = :user_id');
 $adminStorage->execute(['user_id' => $adminAuth['id']]);

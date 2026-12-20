@@ -85,6 +85,7 @@ $billing = new App\Http\Controllers\BillingController();
 $messenger = new App\Http\Controllers\MessengerController();
 $team = new App\Http\Controllers\TeamController();
 $navigation = new App\Http\Controllers\NavigationController();
+$security = new App\Http\Controllers\AccountSecurityController();
 $router = new App\Http\Router();
 $router->get('/', [$home, 'index']);
 $router->get('/terms', [$home, 'terms']);
@@ -94,6 +95,24 @@ $router->post('/register', [$auth, 'register']);
 $router->get('/login', [$auth, 'showLogin']);
 $router->post('/login', [$auth, 'login']);
 $router->post('/logout', [$auth, 'logout']);
+$router->get('/login/two-factor', [$auth, 'showTwoFactor']);
+$router->post('/login/two-factor', [$auth, 'verifyTwoFactor']);
+$router->get('/forgot-password', [$auth, 'showForgotPassword']);
+$router->post('/forgot-password', [$auth, 'sendPasswordReset']);
+$router->get('/reset-password', [$auth, 'showResetPassword']);
+$router->post('/reset-password', [$auth, 'resetPassword']);
+$router->get('/verify-email', [$auth, 'showVerifyEmail']);
+$router->post('/verify-email/resend', [$auth, 'resendVerification']);
+$router->get('/verify-email/confirm', [$auth, 'confirmEmail']);
+$router->get('/account/security', [$security, 'index']);
+$router->post('/account/security/password', [$security, 'changePassword']);
+$router->post('/account/security/two-factor/start', [$security, 'startTwoFactor']);
+$router->post('/account/security/two-factor/enable', [$security, 'enableTwoFactor']);
+$router->post('/account/security/two-factor/cancel', [$security, 'cancelTwoFactorSetup']);
+$router->post('/account/security/two-factor/disable', [$security, 'disableTwoFactor']);
+$router->post('/account/security/two-factor/recovery', [$security, 'regenerateRecoveryCodes']);
+$router->post('/account/security/sessions/revoke', [$security, 'revokeSession']);
+$router->post('/account/security/sessions/revoke-others', [$security, 'revokeOtherSessions']);
 $router->get('/billing', [$billing, 'index']);
 $router->post('/billing/checkout', [$billing, 'checkout']);
 $router->post('/billing/free-plan', [$billing, 'chooseFreePlan']);
@@ -256,7 +275,8 @@ if (isset($_SESSION['remote_view']) && is_array($_SESSION['remote_view'])) {
 
 // Offline mode: visitors see a "back soon" page; admins can still sign in and use everything.
 $offlineAllowed = is_string($path) && (
-    in_array($path, ['/login', '/logout', '/webhooks/stripe'], true) || str_starts_with($path, '/admin')
+    in_array($path, ['/login', '/login/two-factor', '/logout', '/webhooks/stripe', '/forgot-password', '/reset-password'], true)
+    || str_starts_with($path, '/admin')
 );
 if (!$offlineAllowed && (new App\Services\SiteStatusService(app_db(), dirname(__DIR__)))->isOffline()) {
     $offlineUser = current_user();
@@ -265,6 +285,24 @@ if (!$offlineAllowed && (new App\Services\SiteStatusService(app_db(), dirname(__
         header('Retry-After: 1800');
         require dirname(__DIR__) . '/resources/views/offline.php';
         exit;
+    }
+}
+
+// New members confirm their email before using the workspace (only while email sending is set up).
+// Admins, people viewing as a member, and the pages needed to confirm or sign out are never held up.
+$verificationOpen = ['/verify-email', '/verify-email/resend', '/verify-email/confirm', '/logout', '/webhooks/stripe', '/terms', '/privacy', '/login', '/register'];
+if (is_string($path) && !in_array($path, $verificationOpen, true) && !isset($_SESSION['remote_view'])) {
+    $gateUser = current_user();
+    if ($gateUser !== null && !$gateUser['is_admin']) {
+        $accountEmails = new App\Services\AccountEmailService(app_db());
+        if (!$accountEmails->isVerified((int) $gateUser['id']) && $accountEmails->verificationRequired()) {
+            if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+                redirect('/verify-email');
+            }
+            http_response_code(403);
+            echo 'Confirm your email address first.';
+            exit;
+        }
     }
 }
 

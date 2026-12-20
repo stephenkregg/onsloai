@@ -50,6 +50,16 @@ function current_user(): ?array
         return null;
     }
 
+    // Sessions signed out from Account → Security (or by a password reset) end here, on their next request.
+    // While an admin views as a member, the session belongs to the admin.
+    $sessionOwner = isset($_SESSION['remote_view']['admin_id']) ? (int) $_SESSION['remote_view']['admin_id'] : (int) $user['id'];
+    if (!(new App\Services\SessionService($pdo))->isValid($sessionOwner)) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+
+        return null;
+    }
+
     // Remember when the member was last active (at most once a minute), for "Online" in Admin → Members.
     if (array_key_exists('last_seen_at', $user) && !isset($_SESSION['remote_view'])
         && (!is_string($user['last_seen_at']) || strtotime($user['last_seen_at'] . ' UTC') < time() - 60)) {
