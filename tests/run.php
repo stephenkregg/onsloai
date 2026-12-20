@@ -151,6 +151,7 @@ assertTrue(
         '039_addon_packs.php',
         '040_account_profile.php',
         '041_r2_storage_and_apps.php',
+        '042_assistant_attachments.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -2942,4 +2943,5 @@ putenv('SESSION_SECURE_COOKIE');
 putenv('APP_DEBUG');
 
 require __DIR__ . '/r2.php';
+require __DIR__ . '/assistant.php';
 fwrite(STDOUT, "All foundation tests passed.\n");

@@ -54,7 +54,7 @@ session_start();
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: strict-origin-when-cross-origin');
-header('Permissions-Policy: camera=(), microphone=(), geolocation=(self)');
+header('Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)');
 header("Content-Security-Policy: default-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'");
 
 set_exception_handler(static function (Throwable $exception): void {
@@ -163,6 +163,12 @@ $router->get('/assistant', [$assistant, 'index']);
 $router->post('/assistant/send', [$assistant, 'send']);
 $router->post('/assistant/rename', [$assistant, 'rename']);
 $router->post('/assistant/delete', [$assistant, 'delete']);
+$router->get('/assistant/file', [$assistant, 'file']);
+$router->get('/assistant/download', [$assistant, 'download']);
+$router->post('/assistant/share', [$assistant, 'share']);
+$router->post('/assistant/unshare', [$assistant, 'unshare']);
+$router->get('/shared', [$assistant, 'shared']);
+$router->get('/shared/file', [$assistant, 'file']);
 $router->get('/developer', [$developer, 'index']);
 $router->post('/developer/apps/create', [$developer, 'createApp']);
 $router->post('/developer/apps/upload', [$developer, 'uploadPackage']);
