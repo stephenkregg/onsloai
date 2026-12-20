@@ -36,15 +36,25 @@ final class ClaudeChatService
         return $model !== '' ? $model : self::DEFAULT_MODEL;
     }
 
-    /** @param list<array{role: string, content: string}> $history */
-    public function reply(array $history, string $prompt): string
+    /**
+     * @param list<array{role: string, content: string}> $history
+     * @param array{blocks: list<array<string, mixed>>, notes: list<string>, tokens: int}|null $attachments
+     */
+    public function reply(array $history, string $prompt, ?array $attachments = null, bool $formatted = false): string
     {
         $credentials = $this->integrationConfigs->requiredCredentials('claude');
+        if ($attachments !== null && $attachments['notes'] !== []) {
+            $prompt .= "\n\n(" . implode(' ', $attachments['notes']) . ')';
+        }
         $messages = $this->buildMessages($history, $prompt);
+        if ($attachments !== null && $attachments['blocks'] !== []) {
+            $last = count($messages) - 1;
+            $messages[$last]['content'] = [...$attachments['blocks'], ['type' => 'text', 'text' => $messages[$last]['content']]];
+        }
 
         $reservationId = null;
         if ($this->budgetService !== null && $this->userId !== null) {
-            $estimatedTokens = $this->budgetService->estimateRequestTokens($history, $prompt);
+            $estimatedTokens = $this->budgetService->estimateRequestTokens($history, $prompt) + ($attachments['tokens'] ?? 0) + ($formatted ? 3000 : 0);
             $reservationId = $this->budgetService->reserve($this->userId, $estimatedTokens);
             if ($reservationId === null) {
                 throw new RuntimeException('You have used your available AI tokens. Purchase a token package or try again when your monthly allowance refreshes.');
@@ -54,8 +64,8 @@ final class ClaudeChatService
         try {
             $result = ($this->requester)($credentials['api_key'], [
                 'model' => self::model(),
-                'max_tokens' => 1000,
-                'system' => self::SYSTEM_PROMPT,
+                'max_tokens' => $formatted ? 4000 : 1000,
+                'system' => $formatted ? self::SYSTEM_PROMPT . "\n\n" . AssistantFormatter::INSTRUCTIONS : self::SYSTEM_PROMPT,
                 'messages' => $messages,
             ]);
         } catch (RuntimeException $exception) {
@@ -157,7 +167,7 @@ final class ClaudeChatService
      */
     private function sendRequest(string $apiKey, array $payload): array
     {
-        $request = curl_init('https://api.anthropic.com/v1/messages');
+        $request = curl_init(rtrim((string) (Env::get('CLAUDE_API_BASE', '') ?: 'https://api.anthropic.com'), '/') . '/v1/messages');
         if ($request === false) {
             throw new RuntimeException('Unable to initialize the AI provider connection.');
         }

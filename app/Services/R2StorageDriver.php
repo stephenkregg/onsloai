@@ -7,15 +7,15 @@ namespace App\Services;
 use App\Support\Env;
 use PDO;
 use RuntimeException;
-use SimpleXMLElement;
 
 /**
  * Stores user files in a private Cloudflare R2 bucket through R2's S3-compatible API.
  *
- * Every user gets their own folder, with one sub-folder per storage drive:
- *   [R2_ROOT/]USD-<user id>/USD-<user id>-001/<Folder>/<file name>
- *   [R2_ROOT/]USD-<user id>/USD-<user id>-002/...
- * The app's storage key UCSD-<user id>-00N maps to that drive folder.
+ * Every host gets their own folder, with one sub-folder per storage drive:
+ *   [R2_ROOT/]<R2_ENV>/drives/USD-<host id>/USD-<host id>-001/<Folder>/<file name>
+ * R2_ENV is "staging" or "production"; each site can only change its own area.
+ * Without R2_ENV the older layout (no environment folder) is used.
+ * The app's storage key UCSD-<host id>-NNN maps to that drive folder (NNN = 001-999).
  * Folders are zero-byte marker objects whose keys end in "/".
  */
 final class R2StorageDriver implements StorageDriver
@@ -38,45 +38,58 @@ final class R2StorageDriver implements StorageDriver
         }
     }
 
-    private const REGION = 'auto';
-    private const SERVICE = 's3';
-
-    private readonly ?string $endpoint;
-    private readonly ?string $accessKeyId;
-    private readonly ?string $secretAccessKey;
-    private readonly ?string $bucket;
+    private readonly R2Client $client;
     /** @var list<string>|null */
     private readonly ?array $rootSegments;
+    private readonly ?string $environment;
 
-    public function __construct()
+    public function __construct(?R2Client $client = null)
     {
-        $accountId = trim((string) Env::get('R2_ACCOUNT_ID', ''));
-        $endpoint = trim((string) Env::get('R2_ENDPOINT', ''));
-        if ($endpoint === '' && preg_match('/\A[a-f0-9]{32}\z/i', $accountId) === 1) {
-            $endpoint = 'https://' . strtolower($accountId) . '.r2.cloudflarestorage.com';
-        }
-        $parsed = $endpoint !== '' ? parse_url($endpoint) : false;
-        $allowInsecure = Env::get('R2_ALLOW_INSECURE_ENDPOINT', '') === 'true';
-        if (!is_array($parsed)
-            || !in_array($parsed['scheme'] ?? '', $allowInsecure ? ['https', 'http'] : ['https'], true)
-            || !isset($parsed['host'])
-            || isset($parsed['user'])
-            || isset($parsed['pass'])
-            || isset($parsed['query'])
-            || isset($parsed['fragment'])
-            || trim((string) ($parsed['path'] ?? ''), '/') !== '') {
-            $endpoint = null;
-        }
-
-        $accessKeyId = Env::get('R2_ACCESS_KEY_ID');
-        $secret = Env::get('R2_SECRET_ACCESS_KEY');
-        $bucket = trim((string) Env::get('R2_BUCKET', ''));
-
-        $this->endpoint = is_string($endpoint) ? rtrim($endpoint, '/') : null;
-        $this->accessKeyId = is_string($accessKeyId) && $accessKeyId !== '' ? $accessKeyId : null;
-        $this->secretAccessKey = is_string($secret) && $secret !== '' ? $secret : null;
-        $this->bucket = preg_match('/\A[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\z/', $bucket) === 1 ? $bucket : null;
         $this->rootSegments = $this->parseRoot(Env::get('R2_ROOT', ''));
+        $environment = strtolower(trim((string) Env::get('R2_ENV', '')));
+        $this->environment = in_array($environment, ['staging', 'production'], true) ? $environment : ($environment === '' ? '' : null);
+        $bucket = trim((string) Env::get('R2_STORAGE_BUCKET', ''));
+        if ($bucket === '') {
+            $bucket = (string) Env::get('R2_BUCKET', '');
+        }
+        $this->client = $client ?? R2Client::fromEnv($bucket, [$this->basePrefix()]);
+    }
+
+    /** Where this site's drives live in the bucket, e.g. "staging/drives/". */
+    public function basePrefix(): string
+    {
+        $segments = $this->rootSegments ?? [];
+        if (($this->environment ?? '') !== '') {
+            array_push($segments, $this->environment, 'drives');
+        }
+
+        return $segments === [] ? '' : implode('/', $segments) . '/';
+    }
+
+    public function environment(): string
+    {
+        return (string) $this->environment;
+    }
+
+    public function client(): R2Client
+    {
+        return $this->client;
+    }
+
+    /** Object key of a drive folder, e.g. "staging/drives/USD-x/USD-x-001/". */
+    public function driveKey(string $directoryName): string
+    {
+        $this->validateDirectoryName($directoryName);
+
+        return $this->prefix([$directoryName]);
+    }
+
+    /** A five-minute private download link straight from R2. */
+    public function downloadUrl(string $directoryName, string $folderName, string $fileName, int $seconds = 300): string
+    {
+        $this->validateLocation($directoryName, $folderName, $fileName);
+
+        return $this->client->presignedGetUrl($this->key([$directoryName, $folderName, $fileName]), $seconds, $fileName);
     }
 
     public function createForUser(string $publicUserId): string
@@ -86,7 +99,7 @@ final class R2StorageDriver implements StorageDriver
 
     public function createForDrive(string $publicUserId, int $driveNumber): string
     {
-        if (!preg_match('/\A[A-Za-z0-9]{12}\z/', $publicUserId) || $driveNumber < 1 || $driveNumber > 5) {
+        if (!preg_match('/\A[A-Za-z0-9]{12}\z/', $publicUserId) || $driveNumber < 1 || $driveNumber > 999) {
             throw new RuntimeException('Invalid public user ID for storage provisioning.');
         }
 
@@ -191,20 +204,7 @@ final class R2StorageDriver implements StorageDriver
             throw new RuntimeException('An item with that name already exists.');
         }
 
-        $size = filesize($path);
-        $source = fopen($path, 'rb');
-        if ($size === false || $source === false) {
-            if (is_resource($source)) {
-                fclose($source);
-            }
-            throw new RuntimeException('Unable to read the uploaded file.');
-        }
-
-        try {
-            $this->request('PUT', $key, input: $source, inputSize: $size);
-        } finally {
-            fclose($source);
-        }
+        $size = $this->client->putFile($key, $path);
 
         return $size;
     }
@@ -213,7 +213,7 @@ final class R2StorageDriver implements StorageDriver
     {
         $this->validateLocation($directoryName, $folderName, $fileName);
         $this->assertFolder($this->prefix([$directoryName, $folderName]));
-        $this->request('PUT', $this->key([$directoryName, $folderName, $fileName]), body: $contents);
+        $this->client->putString($this->key([$directoryName, $folderName, $fileName]), $contents);
 
         return strlen($contents);
     }
@@ -236,7 +236,7 @@ final class R2StorageDriver implements StorageDriver
         $destination
     ): void {
         $this->fileSizeForUser($directoryName, $folderName, $fileName);
-        $this->request('GET', $this->key([$directoryName, $folderName, $fileName]), output: $destination);
+        $this->client->getToStream($this->key([$directoryName, $folderName, $fileName]), $destination);
     }
 
     public function deleteFileForUser(string $directoryName, string $folderName, string $fileName): int
@@ -254,32 +254,26 @@ final class R2StorageDriver implements StorageDriver
             return [
                 'ready' => false,
                 'detail' => $configurationError,
-                'fix' => 'Set APP_STORAGE_DRIVER=r2 and configure R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET. Use a private bucket and an R2 API token with Object Read & Write access to that bucket only.',
+                'fix' => 'Set APP_STORAGE_DRIVER=r2 and configure R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_STORAGE_BUCKET, R2_APPS_BUCKET and R2_ENV (staging or production). Use a private bucket and an R2 API token with Object Read & Write access to that bucket only.',
             ];
         }
 
         try {
+            if ($this->environment === null) {
+                throw new RuntimeException('R2_ENV must be staging or production.');
+            }
             $probeKey = $this->key(['.onsloai-check-' . bin2hex(random_bytes(6))]);
-            $this->request('PUT', $probeKey, body: 'ok');
-            $this->deleteObject($probeKey);
+            $this->client->putString($probeKey, 'ok');
+            $this->client->delete($probeKey);
 
             $accounts = $pdo->query('SELECT storage_key FROM storage_drives')->fetchAll(PDO::FETCH_ASSOC);
             foreach ($accounts as $account) {
                 $storageKey = (string) $account['storage_key'];
                 $this->validateDirectoryName($storageKey);
-                $folders = array_column(
-                    array_filter(
-                        $this->listEntries($this->prefix([$storageKey])),
-                        static fn (array $entry): bool => $entry['type'] === 'folder'
-                    ),
-                    'name'
-                );
-                foreach (StorageProvisioner::DEFAULT_FOLDERS as $folder) {
-                    if (!in_array($folder, $folders, true)) {
-                        throw new RuntimeException(
-                            'Storage drive ' . $storageKey . ' is missing from R2. Run php bin/console storage:copy-to-r2.'
-                        );
-                    }
+                if ($this->listKeys($this->prefix([$storageKey]), 1) === []) {
+                    throw new RuntimeException(
+                        'Storage drive ' . $storageKey . ' is missing from R2. Use Admin → Storage → Move files to the new buckets.'
+                    );
                 }
             }
         } catch (RuntimeException $exception) {
@@ -292,7 +286,7 @@ final class R2StorageDriver implements StorageDriver
 
         return [
             'ready' => true,
-            'detail' => 'The private Cloudflare R2 bucket is writable and every storage drive has its own area.',
+            'detail' => 'The private Cloudflare R2 bucket ' . $this->client->bucket() . ' is writable in ' . ($this->basePrefix() !== '' ? $this->basePrefix() : 'its top level') . ' and every storage drive has its own area.',
             'fix' => 'No action required.',
         ];
     }
@@ -303,34 +297,28 @@ final class R2StorageDriver implements StorageDriver
         $entries = [];
         $token = null;
         do {
-            $query = ['list-type' => '2', 'prefix' => $prefix, 'delimiter' => '/', 'max-keys' => '1000'];
-            if ($token !== null) {
-                $query['continuation-token'] = $token;
-            }
-            $xml = $this->listXml($query);
-            foreach ($xml->Contents as $object) {
-                $key = (string) $object->Key;
-                if ($key === $prefix) {
+            $page = $this->client->listPage($prefix, '/', $token);
+            foreach ($page['objects'] as $object) {
+                if ($object['key'] === $prefix) {
                     continue;
                 }
-                $modified = strtotime((string) $object->LastModified);
                 $entries[] = [
-                    'name' => substr($key, strlen($prefix)),
+                    'name' => substr($object['key'], strlen($prefix)),
                     'type' => 'file',
-                    'size' => max(0, (int) $object->Size),
-                    'modified_at' => $modified === false ? 0 : $modified,
+                    'size' => $object['size'],
+                    'modified_at' => $object['modified_at'],
                 ];
             }
-            foreach ($xml->CommonPrefixes as $common) {
+            foreach ($page['prefixes'] as $common) {
                 $entries[] = [
-                    'name' => rtrim(substr((string) $common->Prefix, strlen($prefix)), '/'),
+                    'name' => rtrim(substr($common, strlen($prefix)), '/'),
                     'type' => 'folder',
                     'size' => 0,
                     'modified_at' => 0,
                 ];
             }
-            $token = (string) $xml->IsTruncated === 'true' ? (string) $xml->NextContinuationToken : null;
-        } while ($token !== null && $token !== '');
+            $token = $page['next'];
+        } while ($token !== null);
 
         usort($entries, static fn (array $a, array $b): int => [$a['type'] !== 'folder', strtolower($a['name'])]
             <=> [$b['type'] !== 'folder', strtolower($b['name'])]);
@@ -344,32 +332,17 @@ final class R2StorageDriver implements StorageDriver
         $keys = [];
         $token = null;
         do {
-            $query = ['list-type' => '2', 'prefix' => $prefix, 'max-keys' => (string) min(1000, $limit ?? 1000)];
-            if ($token !== null) {
-                $query['continuation-token'] = $token;
-            }
-            $xml = $this->listXml($query);
-            foreach ($xml->Contents as $object) {
-                $keys[] = (string) $object->Key;
+            $page = $this->client->listPage($prefix, null, $token, min(1000, $limit ?? 1000));
+            foreach ($page['objects'] as $object) {
+                $keys[] = $object['key'];
                 if ($limit !== null && count($keys) >= $limit) {
                     return $keys;
                 }
             }
-            $token = (string) $xml->IsTruncated === 'true' ? (string) $xml->NextContinuationToken : null;
-        } while ($token !== null && $token !== '');
+            $token = $page['next'];
+        } while ($token !== null);
 
         return $keys;
-    }
-
-    private function listXml(array $query): SimpleXMLElement
-    {
-        $response = $this->request('GET', '', query: $query);
-        $xml = simplexml_load_string($response['body'], SimpleXMLElement::class, LIBXML_NONET);
-        if (!$xml instanceof SimpleXMLElement) {
-            throw new RuntimeException('Cloudflare R2 returned an invalid listing.');
-        }
-
-        return $xml;
     }
 
     private function assertFolder(string $folderPrefix): void
@@ -381,22 +354,17 @@ final class R2StorageDriver implements StorageDriver
 
     private function objectSize(string $key): ?int
     {
-        $response = $this->request('HEAD', $key, allowMissing: true);
-        if ($response['status'] === 404) {
-            return null;
-        }
-
-        return $response['content_length'];
+        return $this->client->head($key)['size'] ?? null;
     }
 
     private function putMarker(string $prefix): void
     {
-        $this->request('PUT', $prefix, body: '');
+        $this->client->putString($prefix, '');
     }
 
     private function deleteObject(string $key): void
     {
-        $this->request('DELETE', $key, allowMissing: true);
+        $this->client->delete($key);
     }
 
     private function deletePrefix(string $prefix): void
@@ -406,148 +374,17 @@ final class R2StorageDriver implements StorageDriver
         }
     }
 
-    /**
-     * @param array<string, string> $query
-     * @param resource|null $input
-     * @param resource|null $output
-     * @return array{status: int, body: string, content_length: int}
-     */
-    private function request(
-        string $method,
-        string $key,
-        array $query = [],
-        ?string $body = null,
-        $input = null,
-        ?int $inputSize = null,
-        $output = null,
-        bool $allowMissing = false
-    ): array {
-        $this->requireConfiguration();
-
-        $path = '/' . $this->bucket . ($key === '' ? '' : '/' . implode('/', array_map('rawurlencode', explode('/', $key))));
-        ksort($query, SORT_STRING);
-        $queryString = implode('&', array_map(
-            static fn (string $name, string $value): string => rawurlencode($name) . '=' . rawurlencode($value),
-            array_keys($query),
-            array_values($query)
-        ));
-
-        $host = (string) parse_url((string) $this->endpoint, PHP_URL_HOST);
-        $port = parse_url((string) $this->endpoint, PHP_URL_PORT);
-        $hostHeader = $host . ($port !== null ? ':' . $port : '');
-        $payloadHash = is_resource($input) ? 'UNSIGNED-PAYLOAD' : hash('sha256', $body ?? '');
-        $amzDate = gmdate('Ymd\THis\Z');
-        $date = substr($amzDate, 0, 8);
-        $scope = $date . '/' . self::REGION . '/' . self::SERVICE . '/aws4_request';
-
-        $canonicalRequest = implode("\n", [
-            $method,
-            $path,
-            $queryString,
-            'host:' . $hostHeader,
-            'x-amz-content-sha256:' . $payloadHash,
-            'x-amz-date:' . $amzDate,
-            '',
-            'host;x-amz-content-sha256;x-amz-date',
-            $payloadHash,
-        ]);
-        $stringToSign = implode("\n", ['AWS4-HMAC-SHA256', $amzDate, $scope, hash('sha256', $canonicalRequest)]);
-        $signingKey = hash_hmac('sha256', 'aws4_request', hash_hmac('sha256', self::SERVICE, hash_hmac(
-            'sha256',
-            self::REGION,
-            hash_hmac('sha256', $date, 'AWS4' . $this->secretAccessKey, true),
-            true
-        ), true), true);
-        $signature = hash_hmac('sha256', $stringToSign, $signingKey);
-
-        $headers = [
-            'Authorization: AWS4-HMAC-SHA256 Credential=' . $this->accessKeyId . '/' . $scope
-                . ', SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=' . $signature,
-            'x-amz-content-sha256: ' . $payloadHash,
-            'x-amz-date: ' . $amzDate,
-            'Expect:',
-        ];
-        if ($method === 'PUT') {
-            $headers[] = 'Content-Type: application/octet-stream';
-        }
-
-        $curl = curl_init($this->endpoint . $path . ($queryString !== '' ? '?' . $queryString : ''));
-        if ($curl === false) {
-            throw new RuntimeException('Unable to start the Cloudflare R2 request.');
-        }
-
-        $contentLength = 0;
-        $options = [
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_RETURNTRANSFER => !is_resource($output),
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT => 300,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$contentLength): int {
-                if (stripos($line, 'content-length:') === 0) {
-                    $contentLength = (int) trim(substr($line, 15));
-                }
-
-                return strlen($line);
-            },
-        ];
-        if ($method === 'HEAD') {
-            $options[CURLOPT_NOBODY] = true;
-        }
-        if ($body !== null) {
-            $options[CURLOPT_POSTFIELDS] = $body;
-            $headers[] = 'Content-Length: ' . strlen($body);
-            $options[CURLOPT_HTTPHEADER] = $headers;
-        }
-        if (is_resource($input)) {
-            $options[CURLOPT_UPLOAD] = true;
-            $options[CURLOPT_INFILE] = $input;
-            $options[CURLOPT_INFILESIZE] = $inputSize ?? 0;
-        }
-        if (is_resource($output)) {
-            $options[CURLOPT_FILE] = $output;
-        }
-        if (!curl_setopt_array($curl, $options)) {
-            curl_close($curl);
-            throw new RuntimeException('Unable to configure the Cloudflare R2 request.');
-        }
-
-        $result = curl_exec($curl);
-        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        $error = curl_error($curl);
-        curl_close($curl);
-        if ($result === false) {
-            throw new RuntimeException('Cloudflare R2 connection failed: ' . $error);
-        }
-        $responseBody = is_string($result) ? $result : '';
-        if ($allowMissing && $status === 404) {
-            return ['status' => 404, 'body' => $responseBody, 'content_length' => 0];
-        }
-        if ($status < 200 || $status >= 300) {
-            throw new RuntimeException(match ($status) {
-                401, 403 => 'Cloudflare R2 rejected the API token. Check its access keys and bucket permissions.',
-                404 => 'The Cloudflare R2 bucket or storage item was not found.',
-                default => 'Cloudflare R2 returned HTTP ' . $status . '.',
-            });
-        }
-
-        return ['status' => $status, 'body' => $responseBody, 'content_length' => $contentLength];
-    }
-
     /** @param list<string> $segments */
     private function key(array $segments): string
     {
         $this->requireConfiguration();
 
-        if ($segments !== [] && preg_match('/\AUCSD-([A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(00[1-5])\z/', $segments[0], $match) === 1) {
+        if ($segments !== [] && preg_match('/\AUCSD-([A-Za-z0-9]{9}|[A-Za-z0-9]{12})-((?!000)[0-9]{3})\z/', $segments[0], $match) === 1) {
             $userFolder = 'USD-' . $match[1];
             array_splice($segments, 0, 1, [$userFolder, $userFolder . '-' . $match[2]]);
         }
 
-        return implode('/', [...$this->rootSegments, ...$segments]);
+        return $this->basePrefix() . implode('/', $segments);
     }
 
     /** @param list<string> $segments */
@@ -574,9 +411,11 @@ final class R2StorageDriver implements StorageDriver
 
     private function configurationError(): ?string
     {
-        if ($this->endpoint === null || $this->accessKeyId === null || $this->secretAccessKey === null
-            || $this->bucket === null || $this->rootSegments === null) {
+        if (!$this->client->configured() || $this->rootSegments === null) {
             return 'The Cloudflare R2 account ID, API keys, bucket name, or root path are missing or invalid.';
+        }
+        if ($this->environment === null) {
+            return 'R2_ENV must be staging or production.';
         }
 
         return null;
@@ -598,7 +437,7 @@ final class R2StorageDriver implements StorageDriver
 
     private function validateDirectoryName(string $directoryName): void
     {
-        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $directoryName)) {
+        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $directoryName)) {
             throw new RuntimeException('Invalid private storage location.');
         }
     }

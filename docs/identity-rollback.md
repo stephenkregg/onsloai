@@ -134,3 +134,26 @@ ALTER TABLE users DROP COLUMN avatar_updated_at;
 DELETE FROM schema_migrations WHERE migration = '040_account_profile.php';
 ```
 and delete the `var/avatars/` folder.
+
+## Prompt 4 — R2 Storage and Apps (`041_r2_storage_and_apps.php`)
+
+Nothing is deleted from the old bucket, so going back only needs the settings and tables:
+
+1. In `.env`, remove `R2_ENV`, `R2_STORAGE_BUCKET`, `R2_APPS_BUCKET` and `R2_OLD_BUCKET`, and set `R2_BUCKET=onsloai-user-storage`. The site reads the old bucket again with the old layout.
+2. Optional, to remove the new tables:
+
+```sql
+DROP TABLE application_files;
+DROP TABLE application_versions;
+DROP TABLE applications;
+DROP TABLE storage_bucket_moves;
+DROP TABLE storage_failed_operations;
+DROP TABLE storage_activity;
+DROP TABLE storage_drive_numbers;
+ALTER TABLE storage_drives DROP COLUMN file_count;
+ALTER TABLE storage_drives DROP COLUMN counted_at;
+DELETE FROM platform_settings WHERE setting_key IN ('r2_move_cursor', 'r2_live_check');
+DELETE FROM schema_migrations WHERE migration = '041_r2_storage_and_apps.php';
+```
+
+Drive titles changed from "My Drive"/"Drive N" to "Storage Drive"/"Storage Drive #N" stay as they are (members can rename them).

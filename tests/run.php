@@ -150,6 +150,8 @@ assertTrue(
         '038_usage_limits.php',
         '039_addon_packs.php',
         '040_account_profile.php',
+        '041_r2_storage_and_apps.php',
+        '042_assistant_attachments.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -248,7 +250,7 @@ foreach ($relatedRecords as $table => $expected) {
 $folderNames = $pdo->query(
     'SELECT folder_name FROM storage_folders WHERE user_id = ' . (int) $user['id'] . ' ORDER BY folder_name'
 )->fetchAll(PDO::FETCH_COLUMN);
-$expectedFolders = ['Apps', 'Audio', 'Documents', 'System', 'Trash Bin', 'Video'];
+$expectedFolders = ['Audio', 'Documents', 'Images', 'System', 'Trash Bin', 'Videos'];
 assertTrue($folderNames === $expectedFolders, 'Registration must initialize the six private storage folders.');
 $storagePath = $storageRoot . '/ACSD-73h5ZXp1Q/UCSD-' . $user['user_id'] . '-001';
 assertTrue(is_dir($storagePath . '/Documents') && (fileperms($storagePath) & 0077) === 0, 'Private storage must be provisioned with restrictive permissions.');
@@ -999,7 +1001,7 @@ assertTrue(
     $sidebarHtml !== ''
         && !in_array(false, $sidebarItems, true)
         && substr_count($sidebarHtml, 'class="nav-link') === 6
-        && str_contains($sidebarHtml, 'class="sidebar-upgrade-button') && preg_match_all('/class="sidebar-icon-link[ "]/', $sidebarHtml) === 2
+        && str_contains($sidebarHtml, 'class="sidebar-upgrade-button') && preg_match_all('/class="sidebar-icon-link[ "]/', $sidebarHtml) === 3 && str_contains($sidebarHtml, 'title="Account"')
         && preg_match('/title="Team [0-9]+\/[0-9]+"/', $sidebarHtml) === 1
         && !str_contains($sidebarHtml, 'data-nav-group')
         && !str_contains($sidebarHtml, 'data-nav-tree')
@@ -1053,7 +1055,7 @@ $_GET = [];
 ob_start();
 (new App\Http\Controllers\StorageController())->index();
 $storageHtml = (string) ob_get_clean();
-assertTrue(str_contains($storageHtml, 'My Drive') && str_contains($storageHtml, 'Documents'), 'Storage must display the user’s provisioned folders.');
+assertTrue(str_contains($storageHtml, 'Storage Drive') && str_contains($storageHtml, 'Documents'), 'Storage must display the user’s provisioned folders.');
 
 // Dashboard: any subset of widgets, renamed titles, and the version 1 → 2 upgrade.
 $_POST = [
@@ -2940,4 +2942,6 @@ putenv('APP_URL');
 putenv('SESSION_SECURE_COOKIE');
 putenv('APP_DEBUG');
 
+require __DIR__ . '/r2.php';
+require __DIR__ . '/assistant.php';
 fwrite(STDOUT, "All foundation tests passed.\n");

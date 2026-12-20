@@ -18,6 +18,8 @@ final class AdminTerminalService
         'status' => [false, 'Show PHP, database, storage, and update status'],
         'migrate' => [true, 'Apply waiting database updates'],
         'storage:check-r2' => [false, 'Check the Cloudflare R2 settings'],
+        'storage:test-r2' => [false, 'Test both R2 buckets for real (write, read, list, signed link, copy, delete)'],
+        'storage:move-buckets' => [true, 'Copy files from the old R2 bucket to the storage bucket, checking each copy'],
         'storage:copy-to-r2' => [true, 'Copy files into R2 (add --dry-run to only preview, --folders-only for empty folders)'],
         'demo:seed' => [true, 'Add demo users, e.g. demo:seed 100'],
     ];

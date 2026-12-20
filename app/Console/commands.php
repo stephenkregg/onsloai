@@ -143,14 +143,14 @@ return static function (array $argv, $out, $err, $in, PDO $pdo, string $root): i
         // Checks the Cloudflare R2 settings in .env and whether every drive has its folder in the bucket.
         // Shows only the length of each key, never the key itself.
         $expected = ['R2_ACCOUNT_ID' => 32, 'R2_ACCESS_KEY_ID' => 32, 'R2_SECRET_ACCESS_KEY' => 64];
-        foreach (['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'] as $name) {
+        foreach (['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENV', 'R2_STORAGE_BUCKET', 'R2_APPS_BUCKET', 'R2_OLD_BUCKET', 'R2_BUCKET'] as $name) {
             $value = (string) App\Support\Env::get($name, '');
             $note = match (true) {
                 $value === '' => 'MISSING',
                 isset($expected[$name]) && strlen($value) !== $expected[$name] => 'WRONG LENGTH (should be ' . $expected[$name] . ')',
                 default => 'ok',
             };
-            $shown = in_array($name, ['R2_ACCOUNT_ID', 'R2_BUCKET'], true) && $value !== '' ? " ({$value})" : '';
+            $shown = in_array($name, ['R2_ACCOUNT_ID', 'R2_BUCKET', 'R2_STORAGE_BUCKET', 'R2_APPS_BUCKET', 'R2_OLD_BUCKET', 'R2_ENV'], true) && $value !== '' ? " ({$value})" : '';
             fwrite($out, str_pad($name, 22) . strlen($value) . " characters{$shown} - {$note}\n");
         }
         fwrite($out, str_pad('APP_STORAGE_DRIVER', 22) . (App\Support\Env::get('APP_STORAGE_DRIVER', 'local') ?: 'local') . "\n\n");
@@ -161,6 +161,27 @@ return static function (array $argv, $out, $err, $in, PDO $pdo, string $root): i
             fwrite($out, 'Fix: ' . $result['fix'] . "\n");
         }
         return ($result['ready'] ? 0 : 1);
+    }
+
+    if ($command === 'storage:move-buckets') {
+        // Copies drive files from the old R2 bucket (R2_OLD_BUCKET) into the storage bucket under <R2_ENV>/drives/.
+        // Every copy is checked against its original; nothing is deleted. Runs until finished.
+        $service = new App\Services\R2BucketService($pdo);
+        do {
+            $result = $service->moveFromOldBucket(50);
+            fwrite($out, $result['message'] . "\n");
+        } while (!$result['done'] && $result['copied'] + $result['already'] > 0);
+        return $result['done'] ? 0 : 1;
+    }
+
+    if ($command === 'storage:test-r2') {
+        // Real round trips against both buckets.
+        $ok = true;
+        foreach ((new App\Services\R2BucketService($pdo))->liveCheck() as $step) {
+            $ok = $ok && $step['ok'];
+            fwrite($out, ($step['ok'] ? 'PASS ' : 'FAIL ') . $step['bucket'] . ' - ' . $step['step'] . ': ' . $step['detail'] . "\n");
+        }
+        return $ok ? 0 : 1;
     }
 
     if ($command === 'storage:copy-to-r2') {

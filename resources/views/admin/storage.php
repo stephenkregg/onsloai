@@ -15,6 +15,89 @@ $driverNames = ['r2' => 'Cloudflare R2', 'local' => 'Server folders', 'database'
     <article class="admin-summary-card"><span class="detail-label">Files are kept in</span><strong class="usd-driver"><?= e($driverNames[$summary['driver']] ?? $summary['driver']) ?></strong><a href="/admin/settings?tab=storage">Storage settings</a></article>
 </section>
 
+<?php $r2 = $usd['r2'] ?? null; ?>
+<?php if (is_array($r2)): ?>
+<section class="admin-panel members-panel r2-panel" id="r2">
+    <p class="eyebrow">CLOUDFLARE R2</p>
+    <h2>Storage and Apps buckets</h2>
+    <div class="r2-facts">
+        <div><span class="detail-label">This site</span><strong><?= e($r2['env'] !== '' ? ucfirst($r2['env']) : 'Not set') ?></strong></div>
+        <div><span class="detail-label">Member files</span><strong><?= e($r2['storage_bucket'] !== '' ? $r2['storage_bucket'] : 'Not set') ?></strong><small><?= e($r2['env'] !== '' ? $r2['env'] . '/drives/' : '') ?></small></div>
+        <div><span class="detail-label">Apps</span><strong><?= e($r2['apps_bucket'] !== '' ? $r2['apps_bucket'] : 'Not set') ?></strong><small><?= e($r2['env'] !== '' ? $r2['env'] . '/applications/' : '') ?></small></div>
+        <div><span class="detail-label">Files on drives</span><strong><?= e($r2['files'] !== null && $r2['files']['files'] !== null ? number_format((int) $r2['files']['files']) : '—') ?></strong><small><?= e($r2['files'] !== null && $r2['files']['counted'] !== null ? 'counted ' . $r2['files']['counted'] . ' UTC' : 'press Count files') ?></small></div>
+        <div><span class="detail-label">Apps bucket</span><strong><?= e($gb($r2['apps']['bytes'])) ?></strong><small><?= e(number_format($r2['apps']['applications'])) ?> apps · <?= e(number_format($r2['apps']['versions'])) ?> published packages</small></div>
+    </div>
+    <?php if ($r2['env'] === ''): ?>
+        <p class="field-hint">Add <code>R2_ENV=staging</code> (or <code>production</code> on the live site) to .env so each site keeps to its own area of the buckets.</p>
+    <?php endif; ?>
+    <div class="r2-actions">
+        <form method="post" action="/admin/r2/check">
+            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+            <button class="button" type="submit">Test R2 now</button>
+        </form>
+        <form method="post" action="/admin/r2/move" data-pin data-confirm="Copy every file from the old bucket into <?= e($r2['storage_bucket']) ?>? Each copy is checked against the original. Nothing is deleted.">
+            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+            <button class="button button-secondary" type="submit">Move files to the new buckets</button>
+        </form>
+        <form method="post" action="/admin/r2/recount">
+            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+            <button class="button button-secondary" type="submit">Count files</button>
+        </form>
+    </div>
+    <?php if ($r2['move']['started'] || $r2['move']['verified'] > 0 || $r2['move']['failed'] > 0): ?>
+        <p class="field-hint">Moved and checked: <strong><?= e(number_format($r2['move']['verified'])) ?></strong> objects (<?= e($gb($r2['move']['bytes'])) ?>)<?= $r2['move']['failed'] > 0 ? ' · <strong class="text-danger">' . e((string) $r2['move']['failed']) . ' failed</strong> (press Move files again to retry)' : '' ?>. The old bucket is never changed.</p>
+    <?php endif; ?>
+    <?php if ($r2['check'] !== null): ?>
+        <h3>Last test <small><?= e((string) $r2['check']['at']) ?> UTC · <?= $r2['check']['passed'] ? 'all steps passed' : 'problem found' ?></small></h3>
+        <div class="table-wrap">
+            <table class="admin-table">
+                <thead><tr><th>Bucket</th><th>Step</th><th>Result</th></tr></thead>
+                <tbody>
+                <?php foreach ($r2['check']['steps'] as $step): ?>
+                    <tr><td><?= e((string) $step['bucket']) ?></td><td><?= e((string) $step['step']) ?></td><td><span class="health-dot <?= $step['ok'] ? 'health-dark-green' : 'health-red' ?>"></span> <?= e((string) $step['detail']) ?></td></tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+</section>
+
+<section class="admin-panel members-panel">
+    <p class="eyebrow">STORAGE ACTIVITY</p>
+    <h2>Recent activity</h2>
+    <div class="table-wrap">
+        <table class="admin-table">
+            <thead><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Item</th><th>Size</th></tr></thead>
+            <tbody>
+            <?php foreach ($r2['activity'] as $row): ?>
+                <tr><td><?= e((string) $row['created_at']) ?></td><td><?= e((string) ($row['email'] ?? '—')) ?></td><td><?= e(ucfirst((string) $row['action'])) ?></td><td><?= e((string) $row['item']) ?></td><td><?= e(number_format((int) $row['bytes'] / 1048576, 2)) ?> MB</td></tr>
+            <?php endforeach; ?>
+            <?php if ($r2['activity'] === []): ?><tr><td colspan="5">No storage activity yet.</td></tr><?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+    <h2>Failed operations <span class="tab-count"><?= e((string) count($r2['failures'])) ?></span></h2>
+    <?php if ($r2['failures'] === []): ?>
+        <p class="field-hint">Nothing has failed.</p>
+    <?php else: ?>
+        <div class="table-wrap">
+            <table class="admin-table">
+                <thead><tr><th>When (UTC)</th><th>Who</th><th>What</th><th>Item</th><th>Error</th></tr></thead>
+                <tbody>
+                <?php foreach ($r2['failures'] as $row): ?>
+                    <tr><td><?= e((string) $row['created_at']) ?></td><td><?= e((string) ($row['email'] ?? 'System')) ?></td><td><?= e((string) $row['operation']) ?></td><td><?= e((string) $row['item']) ?></td><td><?= e((string) $row['error']) ?></td></tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <form method="post" action="/admin/r2/failures/clear">
+            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+            <button class="button button-secondary" type="submit">Mark all as handled</button>
+        </form>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
+
 <section class="admin-panel members-panel">
     <p class="eyebrow">PLANS VS ACTUAL USE</p>
     <h2>Storage by plan</h2>

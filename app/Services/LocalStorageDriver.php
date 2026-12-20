@@ -79,7 +79,7 @@ final class LocalStorageDriver implements StorageDriver
 
     public function removeForUser(string $directoryName): void
     {
-        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $directoryName)) {
+        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $directoryName)) {
             throw new RuntimeException('Invalid private storage directory key.');
         }
 
@@ -164,7 +164,7 @@ final class LocalStorageDriver implements StorageDriver
     public function hasFolderForUser(string $directoryName, string $folderName): bool
     {
         $this->validateFolderName($folderName);
-        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $directoryName)) {
+        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $directoryName)) {
             throw new RuntimeException('Invalid private storage location.');
         }
         if (is_link($this->root)) {
@@ -332,7 +332,7 @@ final class LocalStorageDriver implements StorageDriver
 
     private function userPath(string $directoryName): string
     {
-        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $directoryName)) {
+        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $directoryName)) {
             throw new RuntimeException('Invalid private storage location.');
         }
         $resolvedRoot = realpath($this->root);
@@ -408,7 +408,7 @@ final class LocalStorageDriver implements StorageDriver
             $expectedKey = (string) $account['storage_key'];
             $userPath = $resolvedRoot . '/' . $expectedKey;
             $userPermissions = is_dir($userPath) && !is_link($userPath) ? fileperms($userPath) : false;
-            $accountReady = preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $expectedKey) === 1
+            $accountReady = preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $expectedKey) === 1
                 && $userPermissions !== false
                 && ($userPermissions & 0077) === 0
                 && is_writable($userPath);

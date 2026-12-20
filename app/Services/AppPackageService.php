@@ -153,6 +153,9 @@ final class AppPackageService
             throw new InvalidArgumentException('Another developer already uses the app name "' . $name . '". Choose a different "name" in appzone.json.');
         }
 
+        // Keep the package in the apps bucket as an immutable release (refuses a changed file for a published version).
+        AppStorageService::archivePackage($this->pdo, $name, $ownerUserId, (string) $manifest['version'], $path);
+
         // Unpack into a fresh folder, then swap it in.
         $packageRoot = self::packageRoot($this->root);
         if (!is_dir($packageRoot) && !mkdir($packageRoot, 0750, true) && !is_dir($packageRoot)) {
@@ -261,6 +264,7 @@ final class AppPackageService
                 )->execute($values);
             }
             $this->pdo->commit();
+            AppStorageService::linkPackage($this->pdo, $name, $appId);
         } catch (\Throwable $exception) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
