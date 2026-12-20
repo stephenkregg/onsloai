@@ -46,7 +46,7 @@ final class CalendarService
              JOIN teams t ON t.id = tm.team_id
              JOIN memberships m ON m.user_id = t.host_user_id
              JOIN membership_plans p ON p.plan_key = m.plan_key
-             WHERE a.user_id = :user_id AND c.owner_user_id <> :owner_user_id
+             WHERE a.user_id = :user_id AND c.owner_user_id <> :owner_user_id' . TeamService::activeMemberSql($this->pdo, 'tm') . '
                AND m.status = :status AND (m.plan_key = \'admin\' OR (m.plan_key <> :free_plan AND p.price_cents > 0))
              ORDER BY c.id'
         );
@@ -78,7 +78,7 @@ final class CalendarService
             'SELECT c.id, c.team_id, c.name, c.name_confirmed
              FROM user_calendars c
              JOIN team_members tm ON tm.team_id = c.team_id
-             WHERE tm.user_id = :user_id'
+             WHERE tm.user_id = :user_id' . TeamService::activeMemberSql($this->pdo, 'tm')
         );
         $teamCalendar->execute(['user_id' => $userId]);
         $shared = $teamCalendar->fetch(PDO::FETCH_ASSOC);

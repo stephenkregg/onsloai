@@ -317,7 +317,12 @@ final class AppZoneController
             set_flash_message('error', 'Paid items must be purchased through Stripe Checkout.');
             redirect('/appzone');
         }
-        if (!(new \App\Services\MembershipPlanService($pdo))->allows((int) $user['id'], 'free_app_downloads')) {
+        if ((string) $itemRow['launch_url'] === '/developer' && (new \App\Services\RoleService($pdo))->developerApprovalRequired()
+            && !$user['is_admin'] && !(new \App\Services\RoleService($pdo))->has((int) $user['id'], \App\Services\RoleService::DEVELOPER)) {
+            set_flash_message('error', 'ONSLO Developer is for Authorized Developers. Ask ONSLO support to approve your account.');
+            redirect('/appzone');
+        }
+        if (!\App\Auth\Gate::allows($user, 'plan.feature', 'free_app_downloads')) {
             set_flash_message('error', 'Your plan does not include app downloads. Upgrade on the Billing page to add apps.');
             redirect('/appzone');
         }
@@ -363,7 +368,7 @@ final class AppZoneController
             redirect('/appzone');
         }
 
-        if (!(new \App\Services\MembershipPlanService(app_db()))->allows((int) $user['id'], 'paid_app_downloads')) {
+        if (!\App\Auth\Gate::allows($user, 'plan.feature', 'paid_app_downloads')) {
             set_flash_message('error', 'Your plan does not include paid app downloads. Upgrade on the Billing page to buy apps.');
             redirect('/appzone');
         }

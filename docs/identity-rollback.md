@@ -67,3 +67,25 @@ ALTER TABLE users DROP COLUMN password_changed_at;
 ALTER TABLE users DROP COLUMN email_verified_at;
 DELETE FROM schema_migrations WHERE migration = '036_account_security.php';
 ```
+
+## Phase 3 — Central permissions and team management (`037_permissions_and_team_roles.php`)
+
+Adds to `team_members`: `member_role` (manager / member / viewer, default member), `status` (active / suspended,
+default active), `suspended_at`. New tables: `user_roles` (e.g. `developer`) and `team_activity`.
+Everyone who already had ONSLO Developer installed or owned an AppZone app is granted the `developer` role,
+and developer approval stays off (`platform_settings.developer_approval_required` absent or `0`), so nobody loses access.
+
+All permission checks live in `app/Auth/abilities.php` (Gate) and `app/Auth/Policies/`.
+
+Rolling back the code is enough. Old code ignores the new columns, so suspended members would get access
+back and everyone would act as a plain Member. To remove the schema (back up first):
+
+```sql
+DROP TABLE team_activity;
+DROP TABLE user_roles;
+ALTER TABLE team_members DROP COLUMN suspended_at;
+ALTER TABLE team_members DROP COLUMN status;
+ALTER TABLE team_members DROP COLUMN member_role;
+DELETE FROM platform_settings WHERE setting_key = 'developer_approval_required';
+DELETE FROM schema_migrations WHERE migration = '037_permissions_and_team_roles.php';
+```

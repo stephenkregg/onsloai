@@ -66,7 +66,7 @@
                 <h2>Team members</h2>
                 <p class="page-subtitle"><?= e((string) $teamSummary['memberCount']) ?> of <?= e((string) $teamSummary['seatLimit']) ?> member seats used · members share the host’s Storage drives and can message one another</p>
             </div>
-            <span class="team-role"><?= $isHost ? 'Host Member' : 'Team Member' ?></span>
+            <span class="team-role"><?= $isHost ? 'Host Member' : 'Team ' . e(App\Auth\Policies\TeamPolicy::ROLES[$teamSummary['team']['member_role']] ?? 'Member') ?></span>
         </div>
         <div class="team-member-list">
             <?php foreach ($teamSummary['members'] as $member): ?>
@@ -77,13 +77,52 @@
                         <strong><?= e($memberName) ?></strong>
                         <span><?= e($member['email']) ?></span>
                     </div>
-                    <span class="team-member-role"><?= $member['role_key'] === 'host' ? 'Host Member' : 'Team Member' ?></span>
+                    <?php $memberRow = ['team_id' => (int) $teamSummary['team']['id'], 'user_id' => (int) $member['id'], 'role_key' => (string) $member['role_key'], 'member_role' => (string) $member['member_role'], 'status' => (string) $member['status']]; ?>
+                    <?php if ($member['status'] === 'suspended'): ?><span class="provider-badge">Suspended</span><?php endif; ?>
+                    <?php if (App\Auth\Gate::allows($user, 'team.member.manage', $memberRow)): ?>
+                        <form method="post" action="/team/members/role" class="team-member-action">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <input type="hidden" name="member_id" value="<?= e((string) $member['id']) ?>">
+                            <label class="visually-hidden" for="role-<?= e((string) $member['id']) ?>">Role for <?= e($memberName) ?></label>
+                            <select id="role-<?= e((string) $member['id']) ?>" name="member_role">
+                                <?php foreach (App\Auth\Policies\TeamPolicy::ROLES as $roleKey => $roleLabel): ?>
+                                    <?php if ($roleKey !== 'manager' || $isTeamHost): ?>
+                                        <option value="<?= e($roleKey) ?>" <?= $member['member_role'] === $roleKey ? 'selected' : '' ?>><?= e($roleLabel) ?></option>
+                                    <?php endif; ?>
+                                <?php endforeach; ?>
+                            </select>
+                            <button class="button button-small button-secondary" type="submit">Save role</button>
+                        </form>
+                        <form method="post" action="/team/members/status" class="team-member-action">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <input type="hidden" name="member_id" value="<?= e((string) $member['id']) ?>">
+                            <input type="hidden" name="status" value="<?= $member['status'] === 'suspended' ? 'active' : 'suspended' ?>">
+                            <button class="button button-small button-secondary" type="submit"><?= $member['status'] === 'suspended' ? 'Resume' : 'Suspend' ?></button>
+                        </form>
+                        <form method="post" action="/team/members/remove" class="team-member-action" data-confirm-submit="Remove <?= e($memberName) ?> from your team? They lose access to your drives and calendars.">
+                            <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
+                            <input type="hidden" name="member_id" value="<?= e((string) $member['id']) ?>">
+                            <button class="button button-small button-danger" type="submit">Remove</button>
+                        </form>
+                    <?php else: ?>
+                        <span class="team-member-role"><?= $member['role_key'] === 'host' ? 'Host Member' : e(App\Auth\Policies\TeamPolicy::ROLES[$member['member_role']] ?? 'Member') ?></span>
+                    <?php endif; ?>
                 </div>
             <?php endforeach; ?>
         </div>
     </section>
 
-    <?php if ($isHost && $teamSummary['teamActive']): ?>
+    <section class="settings-card team-section">
+        <h2>What each role can do</h2>
+        <ul class="plan-features">
+            <li><strong>Manager</strong>: everything a Member can, plus invite, remove and suspend Members and Viewers.</li>
+            <li><strong>Member</strong>: uses the drives, folders and calendars you share with them.</li>
+            <li><strong>Viewer</strong>: can open what you share, but never change or upload anything.</li>
+        </ul>
+        <p class="field-hint">Choose which drives each person can use in Storage → Manage access.</p>
+    </section>
+
+    <?php if ($canManageTeam && $teamSummary['teamActive']): ?>
         <section class="settings-card team-section">
             <h2>Invite a Team Member</h2>
             <p class="page-subtitle">Invite by email or send a single-use SMS link that expires after seven days.</p>
@@ -149,4 +188,32 @@
             <?php endif; ?>
         </section>
     <?php endif; ?>
+<?php endif; ?>
+
+<?php if (($teamActivity ?? []) !== []): ?>
+    <?php
+    $activityLabels = [
+        'invite.email' => 'sent an invite to', 'member.joined' => 'joined the team', 'member.role' => 'changed the role of',
+        'member.suspended' => 'suspended', 'member.resumed' => 'resumed', 'member.removed' => 'removed',
+    ];
+    ?>
+    <section class="settings-card team-section">
+        <h2>Team activity</h2>
+        <div class="team-member-list">
+            <?php foreach ($teamActivity as $entry): ?>
+                <?php
+                $actor = trim((string) $entry['actor_first_name'] . ' ' . (string) $entry['actor_last_name']) ?: 'Someone';
+                $target = trim((string) $entry['target_first_name'] . ' ' . (string) $entry['target_last_name']);
+                $what = $activityLabels[$entry['action']] ?? $entry['action'];
+                $detail = $entry['action'] === 'member.role' ? ' → ' . (App\Auth\Policies\TeamPolicy::ROLES[$entry['detail']] ?? $entry['detail']) : '';
+                ?>
+                <div class="team-member-row">
+                    <div class="team-member-details">
+                        <strong><?= e($actor . ' ' . $what . ($entry['action'] === 'member.joined' ? '' : ' ' . ($target !== '' ? $target : (string) $entry['detail'])) . $detail) ?></strong>
+                        <span><?= e(date('M j, Y g:i A', (int) strtotime((string) $entry['created_at'] . ' UTC'))) ?></span>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </section>
 <?php endif; ?>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Auth\Gate;
 use App\Services\TeamService;
 use App\Support\Csrf;
 
@@ -17,7 +18,11 @@ final class TeamController
         render('team/index', [
             'title' => 'Team',
             'user' => $user,
-            'teamSummary' => $teams->summaryForUser((int) $user['id']),
+            'teamSummary' => $summary = $teams->summaryForUser((int) $user['id']),
+            'canManageTeam' => $summary['team'] !== null && Gate::allows($user, 'team.manage', (int) $summary['team']['id']),
+            'isTeamHost' => $summary['team'] !== null && Gate::allows($user, 'team.host', (int) $summary['team']['id']),
+            'teamActivity' => $summary['team'] !== null && Gate::allows($user, 'team.activity.view', (int) $summary['team']['id'])
+                ? $teams->activity((int) $summary['team']['id']) : [],
             'flashMessage' => take_flash_message(),
         ]);
     }
@@ -48,8 +53,10 @@ final class TeamController
         try {
             $teams = new TeamService(app_db());
             $email = is_string($_POST['email'] ?? null) ? $_POST['email'] : '';
-            $teams->invite((int) $user['id'], $email);
+            $hostId = $this->actingHostId($user);
+            $teams->invite($hostId, $email);
             $emailStatus = $teams->sendInvitationEmail((int) $user['id'], $email);
+            $this->log($user, 'invite.email', null, strtolower(trim($email)));
             set_flash_message('success', $emailStatus === 'sent'
                 ? 'Invitation sent by email. The invitee can accept it from Team after signing in with that email.'
                 : 'Invitation created, but the email was not sent (' . $emailStatus . '). The invitee can still accept it from Team after signing in with that email.');
@@ -70,7 +77,7 @@ final class TeamController
         $token = null;
         try {
             $token = $teams->createPhoneInvitation(
-                (int) $user['id'],
+                $this->actingHostId($user),
                 is_string($_POST['phone'] ?? null) ? $_POST['phone'] : ''
             );
             (new \App\Services\TwilioSmsService(new \App\Services\IntegrationConfigService(
@@ -123,6 +130,7 @@ final class TeamController
 
         try {
             (new TeamService(app_db()))->acceptPhoneInvitation((int) $user['id'], $token);
+            $this->log($user, 'member.joined', (int) $user['id']);
             unset($_SESSION['pending_team_phone_invite']);
             set_flash_message('success', 'You joined the team.');
             redirect('/team');
@@ -140,7 +148,7 @@ final class TeamController
         }
         $id = filter_var($_POST['invitation_id'] ?? null, FILTER_VALIDATE_INT);
         $cancelled = $id !== false && $id !== null && $id > 0
-            && (new TeamService(app_db()))->cancelPhoneInvitation((int) $user['id'], (int) $id);
+            && (new TeamService(app_db()))->cancelPhoneInvitation($this->actingHostId($user), (int) $id);
         set_flash_message($cancelled ? 'success' : 'error', $cancelled ? 'Phone invitation cancelled.' : 'That phone invitation could not be cancelled.');
         redirect('/team');
     }
@@ -159,11 +167,99 @@ final class TeamController
 
         try {
             (new TeamService(app_db()))->acceptInvitation((int) $user['id'], (int) $invitationId);
+            $this->log($user, 'member.joined', (int) $user['id']);
             set_flash_message('success', 'You joined the team.');
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
         redirect('/team');
+    }
+
+    /** Change a member's team role: Manager, Member or Viewer. */
+    public function updateMemberRole(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $role = is_string($_POST['member_role'] ?? null) ? $_POST['member_role'] : '';
+        $this->withMember($user, function (array $member, TeamService $teams) use ($user, $role): string {
+            Gate::authorize($user, 'team.member.role', $member, $role);
+            $teams->setMemberRole((int) $user['id'], $member['team_id'], $member['user_id'], $role);
+
+            return 'Role changed to ' . \App\Auth\Policies\TeamPolicy::ROLES[$role] . '.';
+        });
+    }
+
+    /** Suspend or resume a member. Suspended members keep their seat but can't open anything shared. */
+    public function setMemberStatus(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $suspend = ($_POST['status'] ?? '') === 'suspended';
+        $this->withMember($user, function (array $member, TeamService $teams) use ($user, $suspend): string {
+            Gate::authorize($user, 'team.member.manage', $member);
+            $teams->setSuspended((int) $user['id'], $member['team_id'], $member['user_id'], $suspend);
+
+            return $suspend ? 'Access suspended. They can\'t open your drives, calendars or messages until you resume them.' : 'Access resumed.';
+        });
+    }
+
+    public function removeMember(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $this->withMember($user, function (array $member, TeamService $teams) use ($user): string {
+            Gate::authorize($user, 'team.member.manage', $member);
+            $teams->removeMember((int) $user['id'], $member['team_id'], $member['user_id']);
+
+            return 'Member removed, along with their access to your drives and calendars.';
+        });
+    }
+
+    /**
+     * Looks the member up inside the signed-in user's own team, so an id from another team never matches,
+     * runs the action and shows its message. Every refusal gives the same answer.
+     */
+    private function withMember(array $user, callable $action): void
+    {
+        $teams = new TeamService(app_db());
+        $memberId = filter_var($_POST['member_id'] ?? null, FILTER_VALIDATE_INT);
+        $own = $teams->membership((int) $user['id']);
+        $member = $own !== null && $memberId !== false && $memberId !== null ? $teams->member($own['team_id'], (int) $memberId) : null;
+        try {
+            if ($member === null) {
+                throw new \App\Auth\AuthorizationException();
+            }
+            set_flash_message('success', $action($member, $teams));
+        } catch (\App\Auth\AuthorizationException | \InvalidArgumentException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/team');
+    }
+
+    /** Hosts act for themselves; Team Managers act on behalf of their Host. */
+    private function actingHostId(array $user): int
+    {
+        $membership = (new TeamService(app_db()))->membership((int) $user['id']);
+        if ($membership !== null && $membership['role_key'] !== 'host' && Gate::allows($user, 'team.manage', $membership['team_id'])) {
+            return $membership['host_user_id'];
+        }
+
+        return (int) $user['id'];
+    }
+
+    private function log(array $user, string $action, ?int $targetId = null, string $detail = ''): void
+    {
+        $teams = new TeamService(app_db());
+        $membership = $teams->membership((int) $user['id']);
+        if ($membership !== null) {
+            $teams->logActivity($membership['team_id'], (int) $user['id'], $action, $targetId, $detail);
+        }
     }
 
     public function cancelInvitation(): void
@@ -174,7 +270,7 @@ final class TeamController
         }
         $invitationId = filter_var($_POST['invitation_id'] ?? null, FILTER_VALIDATE_INT);
         $cancelled = $invitationId !== false && $invitationId !== null && $invitationId > 0
-            && (new TeamService(app_db()))->cancelInvitation((int) $user['id'], (int) $invitationId);
+            && (new TeamService(app_db()))->cancelInvitation($this->actingHostId($user), (int) $invitationId);
         set_flash_message($cancelled ? 'success' : 'error', $cancelled ? 'Invitation cancelled.' : 'That invitation could not be cancelled.');
         redirect('/team');
     }

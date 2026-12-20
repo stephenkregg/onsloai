@@ -1100,7 +1100,7 @@ final class AdminController
         if ($user === null) {
             redirect('/login');
         }
-        if (!$user['is_admin']) {
+        if (\App\Auth\Gate::denies($user, 'admin.access')) {
             http_response_code(403);
             render('error', [
                 'title' => 'Access denied',
