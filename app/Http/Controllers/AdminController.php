@@ -533,6 +533,33 @@ final class AdminController
         redirect('/admin?section=overview');
     }
 
+    public function receiveClaude(): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            $result = (new \App\Services\SiteStatusService(app_db(), dirname(__DIR__, 3)))->receiveClaude();
+            $merged = $result['merged'];
+            $this->auditSafely((int) $admin['id'], 'site.receive_claude', $merged === []
+                ? 'Checked for Claude edits: none to merge'
+                : 'Merged Claude edits: ' . implode(', ', $merged));
+            $message = $merged === []
+                ? 'No new edits from Claude are waiting.'
+                : 'Received ' . count($merged) . ' edit(s) from Claude: ' . implode(', ', $merged)
+                    . '. The website is updating now; it usually takes 1–3 minutes.';
+            if ($result['conflicts'] !== []) {
+                $message .= ' Could not merge (conflicts with main): ' . implode(', ', $result['conflicts']) . '. Ask Claude to fix these.';
+            }
+            set_flash_message($merged === [] && $result['conflicts'] !== [] ? 'error' : 'success', $message);
+        } catch (InvalidArgumentException | RuntimeException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/admin?section=overview');
+    }
+
     public function runTerminal(): void
     {
         $admin = $this->requireAdmin();
