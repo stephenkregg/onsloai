@@ -146,6 +146,7 @@ return static function (array $argv, $out, $err, $in, PDO $pdo, string $root): i
         foreach (['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENV', 'R2_STORAGE_BUCKET', 'R2_APPS_BUCKET', 'R2_OLD_BUCKET', 'R2_BUCKET'] as $name) {
             $value = (string) App\Support\Env::get($name, '');
             $note = match (true) {
+                $value === '' && in_array($name, ['R2_OLD_BUCKET', 'R2_BUCKET'], true) => 'not set (optional)',
                 $value === '' => 'MISSING',
                 isset($expected[$name]) && strlen($value) !== $expected[$name] => 'WRONG LENGTH (should be ' . $expected[$name] . ')',
                 default => 'ok',
