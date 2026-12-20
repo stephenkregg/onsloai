@@ -13,7 +13,9 @@ final class StorageProvisioner
     /** 0.6 GB counted as system files (assets, persistence, etc.) on every member's first drive. */
     public const SYSTEM_FILES_BYTES = 644245094;
 
-    public const DEFAULT_FOLDERS = ['Apps', 'Documents', 'Audio', 'Video', 'System', 'Trash Bin'];
+    public const DEFAULT_FOLDERS = ['Documents', 'Images', 'Videos', 'Audio', 'System', 'Trash Bin'];
+    /** Files in this folder belong to the app (calendars and settings): members can open them but not change them. */
+    public const SYSTEM_FOLDER = 'System';
 
     public const TRASH_FOLDER = 'Trash Bin';
 
@@ -34,6 +36,14 @@ final class StorageProvisioner
             ),
             default => throw new RuntimeException('Unsupported APP_STORAGE_DRIVER. Use local, webdav, database, or r2.'),
         };
+    }
+
+    /** A short-lived direct download link when the storage supports one (Cloudflare R2), otherwise null. */
+    public function downloadUrl(string $directoryName, string $folderName, string $fileName): ?string
+    {
+        return $this->driver instanceof R2StorageDriver
+            ? $this->driver->downloadUrl($directoryName, $folderName, $fileName)
+            : null;
     }
 
     public function createForUser(string $publicUserId): string

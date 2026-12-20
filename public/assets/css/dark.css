@@ -1272,6 +1272,10 @@ html[data-theme="dark"] .admin-panel.health-fix-report { border-left: 4px solid 
 html[data-theme="dark"] .admin-panel.health-fix-report.is-fixed { border-left-color: #15803d; }
 html[data-theme="dark"] .health-fix-close { color: var(--muted); text-decoration: none; }
 html[data-theme="dark"] .health-fix-report h3 small { color: var(--muted); }
+html[data-theme="dark"] .r2-facts > div { border: 1px solid #344965; }
+html[data-theme="dark"] .r2-facts small { color: #8896aa; }
+html[data-theme="dark"] .r2-panel h3 small { color: #8896aa; }
+html[data-theme="dark"] .text-danger { color: #dc2626; }
 
 html[data-theme="dark"] {
     color-scheme: dark;

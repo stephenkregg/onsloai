@@ -87,7 +87,31 @@ final class AdminController
             $usdSort = (string) ($_GET['sort'] ?? 'used');
             $usdSort = in_array($usdSort, ['used', 'percent', 'name'], true) ? $usdSort : 'used';
             $usdQuery = trim(mb_substr((string) ($_GET['q'] ?? ''), 0, 100));
+            $r2Pdo = app_db();
+            $r2Check = null;
+            try {
+                $checkRow = $r2Pdo->prepare("SELECT value_text FROM platform_settings WHERE setting_key = 'r2_live_check'");
+                $checkRow->execute();
+                $r2Check = json_decode((string) $checkRow->fetchColumn(), true);
+            } catch (\Throwable) {
+            }
+            $r2Files = null;
+            try {
+                $r2Files = $r2Pdo->query('SELECT COUNT(*) AS drives, SUM(file_count) AS files, MAX(counted_at) AS counted FROM storage_drives')->fetch(\PDO::FETCH_ASSOC);
+            } catch (\Throwable) {
+            }
             $usd = [
+                'r2' => [
+                    'env' => strtolower(trim((string) \App\Support\Env::get('R2_ENV', ''))),
+                    'storage_bucket' => (string) (\App\Support\Env::get('R2_STORAGE_BUCKET', '') ?: \App\Support\Env::get('R2_BUCKET', '')),
+                    'apps_bucket' => (string) \App\Support\Env::get('R2_APPS_BUCKET', ''),
+                    'check' => is_array($r2Check) ? $r2Check : null,
+                    'move' => (new \App\Services\R2BucketService($r2Pdo))->moveStatus(),
+                    'files' => $r2Files,
+                    'apps' => (new \App\Services\AppStorageService($r2Pdo))->stats(),
+                    'activity' => \App\Services\StorageActivityService::recent($r2Pdo, 15),
+                    'failures' => \App\Services\StorageActivityService::openFailures($r2Pdo, 15),
+                ],
                 'summary' => $overview->summary(),
                 'list' => $overview->members($usdQuery, $usdSort, max(1, (int) ($_GET['page'] ?? 1))),
                 'sort' => $usdSort,
@@ -1007,6 +1031,64 @@ final class AdminController
             set_flash_message('error', $exception->getMessage());
         }
         redirect('/admin/settings?tab=plans#packs');
+    }
+
+    /** Admin → Storage → Cloudflare R2: real round trips against both buckets. */
+    public function r2LiveCheck(): void
+    {
+        $this->r2Action(function (\PDO $pdo): string {
+            $results = (new \App\Services\R2BucketService($pdo))->liveCheck();
+            $passed = $results !== [] && !in_array(false, array_column($results, 'ok'), true);
+            $value = json_encode(['at' => gmdate('Y-m-d H:i:s'), 'passed' => $passed, 'steps' => $results], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+            $update = $pdo->prepare("UPDATE platform_settings SET value_text = :value, updated_at = :now WHERE setting_key = 'r2_live_check'");
+            $update->execute(['value' => $value, 'now' => gmdate('Y-m-d H:i:s')]);
+            if ($update->rowCount() === 0) {
+                $pdo->prepare("INSERT INTO platform_settings (setting_key, value_text, updated_at) VALUES ('r2_live_check', :value, :now)")
+                    ->execute(['value' => $value, 'now' => gmdate('Y-m-d H:i:s')]);
+            }
+            if (!$passed) {
+                throw new RuntimeException('The R2 check found a problem. See the steps below.');
+            }
+
+            return 'Cloudflare R2 works: both buckets passed every step.';
+        }, false);
+    }
+
+    /** Copies files from the old bucket into the storage bucket (copy, verify, never delete). Needs the Admin PIN. */
+    public function r2MoveFiles(): void
+    {
+        $this->r2Action(static fn (\PDO $pdo): string => (new \App\Services\R2BucketService($pdo))->moveFromOldBucket(20)['message'], true);
+    }
+
+    public function r2Recount(): void
+    {
+        $this->r2Action(static fn (\PDO $pdo): string => 'Counted the files on ' . (new \App\Services\R2BucketService($pdo))->recount() . ' drives.', false);
+    }
+
+    public function r2ClearFailures(): void
+    {
+        $this->r2Action(static function (\PDO $pdo): string {
+            \App\Services\StorageActivityService::resolveFailures($pdo);
+
+            return 'Failed operations marked as handled.';
+        }, false);
+    }
+
+    private function r2Action(callable $action, bool $needsPin): void
+    {
+        $admin = $this->requireAdmin();
+        if ($admin === null || !$this->validateCsrf()) {
+            return;
+        }
+        try {
+            if ($needsPin) {
+                (new \App\Services\AdminPinService(app_db()))->require((string) ($_POST['pin'] ?? ''));
+            }
+            set_flash_message('success', $action(app_db()));
+        } catch (InvalidArgumentException | RuntimeException | \PDOException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect('/admin?section=storage#r2');
     }
 
     /** PIN-checked plan actions from the Plans list. */

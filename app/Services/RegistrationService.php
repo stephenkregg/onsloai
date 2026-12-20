@@ -148,7 +148,7 @@ final class RegistrationService
             $drive = $this->pdo->prepare($driveSql);
             $drive->execute([
                 'owner_user_id' => $internalId,
-                'title' => 'My Drive',
+                'title' => StorageDriveService::defaultTitle(1),
                 'drive_identifier' => 'USD-' . $userId . '-001',
                 'storage_key' => $directoryName,
                 'quota_bytes' => $freePlan['storage_quota_bytes'],

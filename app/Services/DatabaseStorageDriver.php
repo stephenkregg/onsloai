@@ -302,7 +302,7 @@ final class DatabaseStorageDriver implements StorageDriver
 
     private function validateDirectoryName(string $directoryName): void
     {
-        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $directoryName)) {
+        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $directoryName)) {
             throw new RuntimeException('Invalid private storage location.');
         }
     }

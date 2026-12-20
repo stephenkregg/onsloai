@@ -10,6 +10,59 @@ use RuntimeException;
 final class StorageDriveService
 {
     private const MAX_DRIVES = 5;
+    /** Drive numbers are three digits (001-999), handed out in order and never reused. */
+    public const MAX_DRIVE_NUMBER = 999;
+
+    /** "Storage Drive", "Storage Drive #2", "Storage Drive #3", ... */
+    public static function defaultTitle(int $driveNumber): string
+    {
+        return $driveNumber <= 1 ? 'Storage Drive' : 'Storage Drive #' . $driveNumber;
+    }
+
+    /**
+     * Hands out the host's next drive number. The counter row is locked while it is
+     * increased, so two requests at once can never get the same number, and numbers
+     * of deleted drives are never handed out again.
+     */
+    public static function nextDriveNumber(PDO $pdo, int $ownerId): int
+    {
+        $exists = $pdo->prepare('SELECT last_number FROM storage_drive_numbers WHERE owner_user_id = :owner_user_id');
+        $exists->execute(['owner_user_id' => $ownerId]);
+        if ($exists->fetchColumn() === false) {
+            $highest = $pdo->prepare('SELECT COALESCE(MAX(drive_number), 0) FROM storage_drives WHERE owner_user_id = :owner_user_id');
+            $highest->execute(['owner_user_id' => $ownerId]);
+            try {
+                $pdo->prepare('INSERT INTO storage_drive_numbers (owner_user_id, last_number) VALUES (:owner_user_id, :last_number)')
+                    ->execute(['owner_user_id' => $ownerId, 'last_number' => (int) $highest->fetchColumn()]);
+            } catch (\PDOException) {
+                // Another request created the counter first; use theirs.
+            }
+        }
+        $ownTransaction = !$pdo->inTransaction();
+        if ($ownTransaction) {
+            $pdo->beginTransaction();
+        }
+        try {
+            $pdo->prepare('UPDATE storage_drive_numbers SET last_number = last_number + 1 WHERE owner_user_id = :owner_user_id')
+                ->execute(['owner_user_id' => $ownerId]);
+            $read = $pdo->prepare('SELECT last_number FROM storage_drive_numbers WHERE owner_user_id = :owner_user_id');
+            $read->execute(['owner_user_id' => $ownerId]);
+            $number = (int) $read->fetchColumn();
+            if ($ownTransaction) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $exception) {
+            if ($ownTransaction && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $exception;
+        }
+        if ($number < 1 || $number > self::MAX_DRIVE_NUMBER) {
+            throw new RuntimeException('No more drive numbers are available for this host.');
+        }
+
+        return $number;
+    }
     private const BYTES_PER_GIGABYTE = 1073741824;
 
     private readonly TeamService $teams;
@@ -235,15 +288,11 @@ final class StorageDriveService
             throw new \InvalidArgumentException('The selected drive does not have enough unused allocation to split.');
         }
 
-        $numberStatement = $this->pdo->prepare(
-            'SELECT COALESCE(MAX(drive_number), 0) + 1 FROM storage_drives WHERE owner_user_id = :owner_user_id'
-        );
-        $numberStatement->execute(['owner_user_id' => $ownerId]);
-        $driveNumber = (int) $numberStatement->fetchColumn();
+        $driveNumber = self::nextDriveNumber($this->pdo, $ownerId);
         $publicIdStatement = $this->pdo->prepare('SELECT user_id FROM users WHERE id = :owner_user_id');
         $publicIdStatement->execute(['owner_user_id' => $ownerId]);
         $publicId = $publicIdStatement->fetchColumn();
-        if (!is_string($publicId) || $driveNumber > self::MAX_DRIVES) {
+        if (!is_string($publicId) || $driveNumber > self::MAX_DRIVE_NUMBER) {
             throw new RuntimeException('Unable to allocate a new storage drive.');
         }
 
@@ -277,7 +326,7 @@ final class StorageDriveService
             $insert->execute([
                 'owner_user_id' => $ownerId,
                 'drive_number' => $driveNumber,
-                'title' => 'Drive ' . $driveNumber,
+                'title' => self::defaultTitle($driveNumber),
                 'drive_identifier' => 'USD-' . $publicId . '-' . str_pad((string) $driveNumber, 3, '0', STR_PAD_LEFT),
                 'storage_key' => $storageKey,
                 'quota_bytes' => $sizeBytes,

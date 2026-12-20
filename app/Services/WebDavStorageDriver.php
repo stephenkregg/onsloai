@@ -239,7 +239,7 @@ final class WebDavStorageDriver implements StorageDriver
             $accounts = $pdo->query('SELECT storage_key FROM storage_drives')->fetchAll(PDO::FETCH_ASSOC);
             foreach ($accounts as $account) {
                 $expectedKey = (string) $account['storage_key'];
-                if (preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $expectedKey) !== 1) {
+                if (preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $expectedKey) !== 1) {
                     throw new RuntimeException('An account has an invalid WebDAV storage key.');
                 }
 
@@ -596,7 +596,7 @@ final class WebDavStorageDriver implements StorageDriver
 
     private function validateDirectoryName(string $directoryName): void
     {
-        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-00[1-5]\z/', $directoryName)) {
+        if (!preg_match('/\AUCSD-(?:[A-Za-z0-9]{9}|[A-Za-z0-9]{12})-(?!000)[0-9]{3}\z/', $directoryName)) {
             throw new RuntimeException('Invalid private storage location.');
         }
     }

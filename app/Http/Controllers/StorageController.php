@@ -530,6 +530,12 @@ final class StorageController
             redirect('/storage?folder=' . rawurlencode($folderName) . '&drive_id=' . (int) $drive['id']);
         }
 
+        $contentProblem = \App\Services\FileContentValidator::problem($upload['tmp_name'], $upload['name']);
+        if ($contentProblem !== null) {
+            set_flash_message('error', $contentProblem);
+            redirect('/storage?folder=' . rawurlencode($folderName) . '&drive_id=' . (int) $drive['id']);
+        }
+
         $ownerUserId = (int) $drive['owner_user_id'];
         $size = filesize($upload['tmp_name']);
         if ($size === false || $size !== $upload['size']) {
@@ -562,15 +568,18 @@ final class StorageController
             if ($size > 0) {
                 $this->releaseDriveQuota($pdo, (int) $drive['id'], $ownerUserId, $size);
             }
+            \App\Services\StorageActivityService::failed($pdo, 'upload', (int) $user['id'], $folderName . '/' . $upload['name'], $exception->getMessage());
             set_flash_message('error', $exception->getMessage());
             redirect('/storage?folder=' . rawurlencode($folderName) . '&drive_id=' . (int) $drive['id']);
         } catch (\Throwable $exception) {
             if ($size > 0) {
                 $this->releaseDriveQuota($pdo, (int) $drive['id'], $ownerUserId, $size);
             }
+            \App\Services\StorageActivityService::failed($pdo, 'upload', (int) $user['id'], $folderName . '/' . $upload['name'], $exception->getMessage());
             throw $exception;
         }
 
+        \App\Services\StorageActivityService::record($pdo, 'upload', (int) $user['id'], $drive, $folderName . '/' . $upload['name'], $size);
         set_flash_message('success', 'File uploaded.');
         redirect('/storage?folder=' . rawurlencode($folderName) . '&drive_id=' . (int) $drive['id']);
     }
@@ -599,6 +608,21 @@ final class StorageController
         }
         if (!in_array($folderInput, $driveService->folders((int) $drive['id']), true)
             || !in_array('download', $this->folderPermissions($pdo, $drive, (int) $user['id'], $folderInput), true)) {
+            http_response_code(404);
+            echo 'File not found.';
+            return;
+        }
+        try {
+            $directUrl = $storage->downloadUrl((string) $drive['storage_key'], $folderInput, $fileInput);
+            if ($directUrl !== null) {
+                $size = $storage->fileSizeForUser((string) $drive['storage_key'], $folderInput, $fileInput);
+                \App\Services\StorageActivityService::record($pdo, 'download', (int) $user['id'], $drive, $folderInput . '/' . $fileInput, $size);
+                header('Cache-Control: private, no-store');
+                header('Referrer-Policy: no-referrer');
+                header('Location: ' . $directUrl, true, 302);
+                return;
+            }
+        } catch (StorageItemNotFound) {
             http_response_code(404);
             echo 'File not found.';
             return;
@@ -687,6 +711,7 @@ final class StorageController
             redirect('/storage?folder=' . rawurlencode($folderInput) . '&drive_id=' . (int) $drive['id']);
         }
 
+        \App\Services\StorageActivityService::record($pdo, 'delete', (int) $user['id'], $drive, $folderInput . '/' . $fileInput, $size ?? 0);
         set_flash_message('success', 'File deleted.');
         redirect('/storage?folder=' . rawurlencode($folderInput) . '&drive_id=' . (int) $drive['id']);
     }
@@ -1021,7 +1046,13 @@ final class StorageController
                 fclose($handle);
             }
             $storage->storeServerFile((string) $targetDrive['storage_key'], $targetFolder, $temporary, $targetName);
+            // Never remove the original until the copy is confirmed to be complete.
+            if ($storage->fileSizeForUser((string) $targetDrive['storage_key'], $targetFolder, $targetName) !== $size) {
+                $storage->deleteFileForUser((string) $targetDrive['storage_key'], $targetFolder, $targetName);
+                throw new RuntimeException('the copy did not match the original, so the original was kept.');
+            }
         } catch (\Throwable $exception) {
+            \App\Services\StorageActivityService::failed($pdo, $move ? 'move' : 'copy', null, $sourceFolder . '/' . $fileName, $exception->getMessage());
             if ($reserve) {
                 $this->releaseDriveQuota($pdo, (int) $targetDrive['id'], (int) $targetDrive['owner_user_id'], $size);
             }
@@ -1095,7 +1126,7 @@ final class StorageController
     }
 
     /**
-     * Every drive gets the default folders (Apps, Documents, Audio, Video, System, Trash Bin).
+     * Every drive gets the default folders (Documents, Images, Videos, Audio, System, Trash Bin).
      * Older drives get any that are missing added the first time Storage opens.
      *
      * @param list<string> $folders
@@ -1104,16 +1135,16 @@ final class StorageController
     private function ensureDefaultFolders(PDO $pdo, array $drive, array $folders): array
     {
         $storage = $this->storageProvisioner($pdo);
-        // Old starting folders (Media, Themes, Widgets) are retired: their files move to
-        // Audio / Video / Documents, then the folder is removed.
-        foreach (array_intersect(['Media', 'Themes', 'Widgets'], $folders) as $legacy) {
+        // Old starting folders (Media, Themes, Widgets, Video) are retired: their files move to
+        // Audio / Videos / Images / Documents, then the folder is removed.
+        foreach (array_intersect(['Media', 'Themes', 'Widgets', 'Video'], $folders) as $legacy) {
             try {
                 foreach ($storage->listContents((string) $drive['storage_key'], $legacy) as $entry) {
                     if ($entry['type'] === 'folder') {
                         continue;
                     }
                     $kind = self::previewType((string) $entry['name'])[0] ?? '';
-                    $target = $kind === 'audio' ? 'Audio' : ($kind === 'video' ? 'Video' : 'Documents');
+                    $target = $kind === 'audio' ? 'Audio' : ($kind === 'video' ? 'Videos' : ($kind === 'image' ? 'Images' : 'Documents'));
                     if (!in_array($target, $folders, true)) {
                         $storage->createFolderForUser((string) $drive['storage_key'], $target);
                     }
@@ -1306,6 +1337,17 @@ final class StorageController
 
     /** @return list<string> what this user may do in one folder */
     private function folderPermissions(PDO $pdo, array $drive, int $userId, string $folderName): array
+    {
+        if ($folderName === StorageProvisioner::SYSTEM_FOLDER) {
+            // System files belong to the app: they can be opened and downloaded, never changed here.
+            return array_values(array_intersect(['read', 'download'], $this->folderPermissionsUnchecked($pdo, $drive, $userId, $folderName)));
+        }
+
+        return $this->folderPermissionsUnchecked($pdo, $drive, $userId, $folderName);
+    }
+
+    /** @return list<string> */
+    private function folderPermissionsUnchecked(PDO $pdo, array $drive, int $userId, string $folderName): array
     {
         $all = array_keys(self::FOLDER_PERMISSIONS);
         $access = (string) ($drive['access_permission'] ?? '');
