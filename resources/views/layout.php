@@ -149,7 +149,7 @@ if ($navigation !== null) {
                 'dot' => $sectionKey === 'overview' && isset($health['color']) ? (string) $health['color'] : null,
             ];
         }
-        $modulePaneConfig['admin'] = ['label' => 'Super Admin', 'icon' => 'lock', 'links' => $adminLinks];
+        $modulePaneConfig['admin'] = ['label' => 'Admin', 'icon' => 'lock', 'links' => $adminLinks];
     }
     $modulePane = $modulePaneConfig[$moduleKey] ?? $modulePaneConfig['assistant'];
     if ($moduleKey === 'apps') {
