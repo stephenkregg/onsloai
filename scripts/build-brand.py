@@ -97,12 +97,14 @@ def main() -> None:
           '<rect width="1600" height="450" fill="#000000"/><rect y="450" width="1600" height="450" fill="#FFFFFF"/>'
           f'<g transform="translate(514 168) scale(2)">{wordmark(THEMES["dark"][1])}</g><g transform="translate(514 618) scale(2)">{wordmark(THEMES["light"][1])}</g></svg>\n')
 
-    # Favicon: simplified Orbital O that switches to silver when the browser is in dark mode.
-    fav_light = gradients('light', 'l')
-    fav_dark = gradients('dark', 'd')
-    favicon = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 130"><title>ONSLO</title>'
-               '<style>.d{display:none}@media (prefers-color-scheme:dark){.l{display:none}.d{display:inline}}</style>'
-               f'<defs>{fav_light}{fav_dark}</defs><g class="l">{symbol("l", True)}</g><g class="d">{symbol("d", True)}</g></svg>\n')
+    # The "O" from the wordmark on its own: the collapsed-menu logo, the favicon and the app icons.
+    ring = '<circle cx="{c}" cy="{c}" r="{r}" fill="none" stroke="{colour}" stroke-width="{w}"/>'
+    for theme in ('dark', 'light'):
+        write(f'onslo-o-{theme}.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 64 64" width="64" height="64" role="img" aria-label="ONSLO"><title>ONSLO</title>'
+              + ring.format(c=26, r=24, colour=THEMES[theme][1], w=10) + '</svg>\n')
+    favicon = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>ONSLO</title>'
+               '<style>circle{stroke:#0B0D12}@media (prefers-color-scheme:dark){circle{stroke:#F2F4F7}}</style>'
+               '<circle cx="32" cy="32" r="25" fill="none" stroke-width="11"/></svg>\n')
     write('/public/favicon.svg', favicon)
     write('favicon.svg', favicon)
 
@@ -117,12 +119,10 @@ def main() -> None:
     )
     write('onslo-brand-presentation.svg', presentation)
 
-    # PNG favicons and app icons (light symbol on white for home-screen icons).
-    icon = svg(130, 130, symbol('', True), gradients('light', ''), None, 'ONSLO')
-    write('onslo-icon.svg', icon)
-    tile = svg(130, 130, f'<g transform="translate(13 13) scale(0.8)">{symbol("", True)}</g>', gradients('light', ''), '#FFFFFF', 'ONSLO')
-    write('onslo-app-icon.svg', tile)
-    write('onslo-icon-tiny.svg', svg(130, 130, symbol('', True, True), gradients('light', ''), None, 'ONSLO'))
+    # PNG favicons (dark O, readable on light tabs) and app icons (white O on a black tile).
+    write('onslo-icon.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><title>ONSLO</title><circle cx="32" cy="32" r="25" fill="none" stroke="#0B0D12" stroke-width="11"/></svg>\n')
+    write('onslo-icon-tiny.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><title>ONSLO</title><circle cx="32" cy="32" r="24" fill="none" stroke="#0B0D12" stroke-width="14"/></svg>\n')
+    write('onslo-app-icon.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><title>ONSLO</title><rect width="512" height="512" rx="112" fill="#0B0D12"/><circle cx="256" cy="256" r="132" fill="none" stroke="#F2F4F7" stroke-width="56"/></svg>\n')
     for size in (16, 32, 64):
         source = 'onslo-icon-tiny.svg' if size == 16 else 'onslo-icon.svg'
         subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), os.path.join(OUT, source), '-o', os.path.join(OUT, f'favicon-{size}.png')], check=True)
