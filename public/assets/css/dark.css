@@ -793,6 +793,7 @@ html[data-theme="dark"] .usage-blocked { border: 1px solid var(--line); backgrou
 html[data-theme="dark"] .plan-table th { color: var(--muted); border-bottom: 1px solid var(--line); }
 html[data-theme="dark"] .plan-table td { border-bottom: 1px solid var(--line); }
 html[data-theme="dark"] .plan-table tr.is-editing td { background: var(--blue-light); }
+html[data-theme="dark"] .plan-member-count { color: var(--muted); }
 html[data-theme="dark"] .plan-table-description { color: var(--muted); }
 html[data-theme="dark"] .plan-table-actions .icon-button { border: 1px solid var(--line); background: transparent; color: var(--muted); }
 html[data-theme="dark"] .plan-table-actions .icon-button:hover { color: var(--ink); border-color: #3a3f48; }

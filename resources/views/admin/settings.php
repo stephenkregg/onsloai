@@ -45,7 +45,7 @@
                 <?php foreach ($membershipPlans as $plan): ?>
                     <?php $isPaidPlan = App\Services\MembershipPlanService::isPaid($plan); $members = (int) ($planMemberCounts[$plan['plan_key']] ?? 0); ?>
                     <tr class="<?= $editPlanKey === $plan['plan_key'] ? 'is-editing' : '' ?>">
-                        <td><strong><?= e($plan['display_name']) ?></strong><br><span class="field-hint"><?= e((string) $members) ?> member<?= $members === 1 ? '' : 's' ?></span></td>
+                        <td><strong><?= e($plan['display_name']) ?></strong><br><span class="plan-member-count" title="<?= e((string) $members) ?> member<?= $members === 1 ? '' : 's' ?> on this plan"><?= icon_svg('users') ?><span class="visually-hidden">Members: </span><?= e((string) $members) ?></span></td>
                         <td class="plan-table-description"><?= e($plan['description']) ?></td>
                         <td><?= $isPaidPlan ? e($money($plan['price_cents'])) : 'Free' ?></td>
                         <td><?= $isPaidPlan ? e($money($plan['yearly_price_cents'])) : '—' ?></td>
