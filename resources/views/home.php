@@ -18,7 +18,7 @@
             </div>
             <div class="hx-body">
                 <nav class="hx-rail">
-                    <span class="hx-rail-logo"><?php $brandSize = 'xs'; require __DIR__ . '/partials/brand.php'; ?></span>
+                    <span class="hx-rail-logo">O</span>
                     <span class="hx-app hx-blue is-active"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span>
                     <span class="hx-app hx-orange"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>
                     <span class="hx-app hx-green"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>

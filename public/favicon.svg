@@ -5,13 +5,5 @@
       <stop offset="1" stop-color="#0b4fe0"/>
     </linearGradient>
   </defs>
-  <path d="M32 15.5V9" stroke="#2f7bff" stroke-width="2.6" stroke-linecap="round"/>
-  <path d="M32 1.6l1.5 3.9 3.9 1.5-3.9 1.5L32 12.4l-1.5-3.9-3.9-1.5 3.9-1.5z" fill="#ff9f1c"/>
-  <rect x="5" y="15" width="54" height="45" rx="15" fill="url(#b)"/>
-  <rect x="15" y="25" width="34" height="25" rx="7.5" fill="#fff"/>
-  <ellipse cx="26" cy="36" rx="3.3" ry="4.2" fill="#0b1d3a"/>
-  <ellipse cx="38" cy="36" rx="3.3" ry="4.2" fill="#0b1d3a"/>
-  <circle cx="27.2" cy="34.4" r="1.1" fill="#fff"/>
-  <circle cx="39.2" cy="34.4" r="1.1" fill="#fff"/>
-  <path d="M28.5 43.2q3.5 2.8 7 0" fill="none" stroke="#0b1d3a" stroke-width="2.2" stroke-linecap="round"/>
+  <path fill="url(#b)" fill-rule="evenodd" d="M18 6h28c9.4 0 14 4.6 14 14v24c0 9.4-4.6 14-14 14H18C8.6 58 4 53.4 4 44V20C4 10.6 8.6 6 18 6zm6 12c-3.3 0-5 1.7-5 5v18c0 3.3 1.7 5 5 5h16c3.3 0 5-1.7 5-5V23c0-3.3-1.7-5-5-5z"/>
 </svg>
