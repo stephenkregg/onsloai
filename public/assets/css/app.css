@@ -3031,3 +3031,22 @@ button.my-apps-action { border: 0; background: transparent; cursor: pointer; pad
     .ai-share-menu { left: auto; right: -40px; }
     .ai-document-body { padding: 6px 12px 12px; }
 }
+
+/* Assistant projects */
+.assistant-project .assistant-history-link { display: flex; align-items: center; gap: 8px; }
+.assistant-project .assistant-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-project .assistant-history-link small { color: #8a8d93; font-size: 10px; }
+.assistant-project-all { padding: 6px 8px; color: #55585e; font-size: 12px; text-decoration: none; }
+.assistant-project-new summary { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; color: #55585e; font-size: 12px; list-style: none; cursor: pointer; }
+.assistant-project-new summary::-webkit-details-marker { display: none; }
+.assistant-project-new summary:hover { background: #eaeaeb; }
+.assistant-project-new summary span { font-size: 16px; line-height: 1; }
+.assistant-query-actions select { min-width: 0; flex: 1; min-height: 29px; border: 1px solid #dedfe1; border-radius: 7px; background: #fff; color: var(--ink); font-size: 11px; }
+.ai-project-badge { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px !important; padding: 4px 10px; border-radius: 999px; background: #f1f2f4; color: #374151 !important; font-size: 12px !important; }
+.assistant-query summary { align-items: center; }
+.assistant-query .assistant-history-link { flex: 1; min-width: 0; }
+.assistant-query-more { flex: none; padding: 2px 8px; border-radius: 6px; color: #8a8d93; font-size: 16px; line-height: 1; opacity: .55; }
+.assistant-query:hover .assistant-query-more, .assistant-query[open] .assistant-query-more, .assistant-query.active .assistant-query-more { opacity: 1; }
+.assistant-query-more:hover { background: #dcdde0; color: #111827; }
+@media (pointer: coarse) { .assistant-query-more { opacity: 1; } }
+.assistant-project .icon-tile { flex: none; width: 21px; height: 21px; min-width: 0; padding: 0; }

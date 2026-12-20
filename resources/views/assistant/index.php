@@ -6,6 +6,9 @@
     <div class="assistant-conversation">
         <div class="assistant-welcome" data-assistant-welcome<?= $conversation === null && $messages === [] ? '' : ' hidden' ?>>
             <?= icon_tile('robot', 'lg') ?>
+            <?php if (($currentProject ?? null) !== null && $conversation === null): ?>
+                <p class="ai-project-badge"><?= icon_svg('folder', 'ai-card-icon') ?> <?= e($currentProject['name']) ?></p>
+            <?php endif; ?>
             <h1>What can I help with?</h1>
             <p>Ask a question, attach a photo or document, or tap the mic and talk.</p>
             <div class="ai-suggestions">
@@ -30,6 +33,9 @@
         <form class="assistant-composer ai-composer" method="post" action="/assistant/send" enctype="multipart/form-data" data-assistant-form>
             <input type="hidden" name="_token" value="<?= e($csrfToken) ?>">
             <input type="hidden" name="conversation_id" value="<?= $conversation !== null ? (int) $conversation['id'] : '' ?>" data-conversation-id>
+            <?php if (($currentProject ?? null) !== null): ?>
+                <input type="hidden" name="project_id" value="<?= (int) $currentProject['id'] ?>">
+            <?php endif; ?>
             <div class="ai-attachments" data-attachment-list hidden></div>
             <label class="sr-only" for="assistant-message">Your message</label>
             <textarea id="assistant-message" name="message" rows="1" maxlength="4000" placeholder="Message Assistant…" data-assistant-input></textarea>
