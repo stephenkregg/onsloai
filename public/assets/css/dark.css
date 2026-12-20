@@ -1387,6 +1387,7 @@ html[data-theme="dark"] .ai-diff { background: #1b294b; color: #cbd5e1; }
 html[data-theme="dark"] .ai-diff-add { background: rgba(20, 83, 45, 0.4); color: #bbf7d0; }
 html[data-theme="dark"] .ai-diff-del { background: rgba(127, 29, 29, 0.4); color: #fecaca; }
 html[data-theme="dark"] .ai-builder-summary { border: 1px solid #3a3c40; }
+html[data-theme="dark"] .assistant-message.is-typing [data-answer] > :last-child::after { background: currentColor; }
 
 html[data-theme="dark"] {
     color-scheme: dark;

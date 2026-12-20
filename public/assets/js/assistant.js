@@ -344,6 +344,64 @@
     if (welcome) { welcome.hidden = true; }
   }
 
+  // Shows a new answer a little at a time, like it is being written.
+  function typeOut(article) {
+    const answer = article.querySelector('[data-answer]');
+    if (!answer || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { return Promise.resolve(); }
+    const tools = article.querySelector('.ai-answer-tools');
+    const walker = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    const steps = [];
+    let total = 0;
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (node.textContent.length && !(node.parentElement && node.parentElement.closest('[hidden]'))) {
+          steps.push({ node, text: node.textContent });
+          total += node.textContent.length;
+          node.textContent = '';
+        }
+      } else if (node.matches('img, video, button, input, .ai-action-bar, .ai-diff, figcaption a')) {
+        steps.push({ node, element: true });
+        node.classList.add('ai-typing-hidden');
+      }
+    }
+    article.classList.add('is-typing');
+    if (tools) { tools.classList.add('ai-typing-hidden'); }
+    // About 6 seconds at most however long the answer is, and never slower than ~120 characters a second.
+    const perFrame = Math.max(2, Math.ceil(total / 360));
+    return new Promise((resolve) => {
+      let index = 0;
+      let offset = 0;
+      const frame = () => {
+        let budget = perFrame;
+        while (budget > 0 && index < steps.length) {
+          const step = steps[index];
+          if (step.element) {
+            step.node.classList.remove('ai-typing-hidden');
+            index++;
+            continue;
+          }
+          const take = Math.min(budget, step.text.length - offset);
+          offset += take;
+          budget -= take;
+          step.node.textContent = step.text.slice(0, offset);
+          if (offset >= step.text.length) {
+            index++;
+            offset = 0;
+          }
+        }
+        if (index < steps.length) {
+          window.requestAnimationFrame(frame);
+        } else {
+          article.classList.remove('is-typing');
+          if (tools) { tools.classList.remove('ai-typing-hidden'); }
+          resolve();
+        }
+      };
+      window.requestAnimationFrame(frame);
+    });
+  }
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (busy) { return; }
@@ -367,15 +425,23 @@
     files = [];
     renderFiles();
     try {
+      // Always show the thinking animation and its summary for at least 3 seconds.
+      const minimumWait = new Promise((resolve) => setTimeout(resolve, 3000));
       const response = await fetch(form.action, { method: 'POST', body: data, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
       const result = await response.json().catch(() => ({ ok: false, error: 'The Assistant could not answer right now. Please try again.' }));
+      await minimumWait;
       if (!result.ok) { throw new Error(result.error || 'The Assistant could not answer right now.'); }
+      stopThinking();
       messages.innerHTML = result.html;
       messages.querySelectorAll('[data-document]').forEach((card) => markLongDocuments(card));
       conversationField.value = String(result.conversationId);
       if (window.history && window.history.replaceState) { window.history.replaceState({}, '', result.url); }
       const answers = messages.querySelectorAll('.from-assistant');
-      if (answers.length) { answers[answers.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      if (answers.length) {
+        const newest = answers[answers.length - 1];
+        newest.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        await typeOut(newest);
+      }
     } catch (error) {
       const pending = messages.querySelector('.is-pending');
       if (pending) { pending.remove(); }
