@@ -27,7 +27,7 @@ final class AuthController
             redirect($this->postAuthPath());
         }
 
-        render('auth/register', ['title' => 'Create your account']);
+        render('auth/register', ['title' => 'Create your account', 'old' => ['email' => $this->pendingInvitationEmail() ?? '']]);
     }
 
     public function register(): void
@@ -133,6 +133,18 @@ final class AuthController
             throw $exception;
         }
 
+        // Registering from a team invitation link for the invited address: the link already proved the inbox,
+        // so the account is verified and signed in straight away (the invitation itself still has to be accepted).
+        if ($verify && $this->pendingInvitationEmail() === $input['email']) {
+            try {
+                $pdo->prepare('UPDATE users SET email_verified_at = :now WHERE id = :id')
+                    ->execute(['now' => gmdate('Y-m-d H:i:s'), 'id' => $user['id']]);
+                (new SecurityEventService($pdo))->log((int) $user['id'], 'email.verified', 'team invitation link');
+            } catch (PDOException) {
+            }
+            $this->completeLogin($user);
+        }
+
         if ($verify) {
             try {
                 $pdo->prepare('UPDATE users SET email_verified_at = NULL WHERE id = :id')->execute(['id' => $user['id']]);
@@ -154,7 +166,7 @@ final class AuthController
             redirect($this->postAuthPath());
         }
 
-        render('auth/login', ['title' => 'Sign in', 'flashMessage' => take_flash_message()]);
+        render('auth/login', ['title' => 'Sign in', 'flashMessage' => take_flash_message(), 'old' => ['email' => $this->pendingInvitationEmail() ?? '']]);
     }
 
     public function login(): void
@@ -462,8 +474,25 @@ final class AuthController
 
     private function postAuthPath(): string
     {
+        $invite = $_SESSION['pending_team_invite'] ?? null;
+        if (is_string($invite) && preg_match(\App\Services\TeamInvitationService::TOKEN_PATTERN, $invite) === 1) {
+            return \App\Services\TeamInvitationService::ACCEPT_PATH . $invite;
+        }
+
         return is_string($_SESSION['pending_team_phone_invite'] ?? null)
             ? '/team/phone-invite'
             : '/assistant';
+    }
+
+    /** The invited address of the pending invitation link in this session, if it is still valid. */
+    private function pendingInvitationEmail(): ?string
+    {
+        $invite = $_SESSION['pending_team_invite'] ?? null;
+        if (!is_string($invite)) {
+            return null;
+        }
+        $found = (new \App\Services\TeamInvitationService(app_db()))->lookup($invite);
+
+        return $found['status'] === 'pending' ? strtolower((string) $found['email']) : null;
     }
 }

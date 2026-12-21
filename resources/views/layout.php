@@ -71,7 +71,7 @@ if ($navigation !== null) {
         in_array($currentPath, ['/apps', '/appzone'], true) => 'apps',
         $currentPath === '/appzone/app' && (int) ($appWindowMode ?? 1) === 2 => 'apps',
         $currentPath === '/help' || str_starts_with($currentPath, '/help/') => 'help',
-        in_array($currentPath, ['/settings', '/billing', '/profile', '/upgrade', '/account'], true) || str_starts_with($currentPath, '/account/') => 'settings',
+        in_array($currentPath, ['/settings', '/settings/team', '/billing', '/profile', '/upgrade', '/account'], true) || str_starts_with($currentPath, '/account/') => 'settings',
         $currentPath === '/team' => 'team',
         $currentPath === '/wordbase' => 'wordbase',
         $currentPath === '/spreadsheets' => 'spreadsheets',
@@ -117,6 +117,7 @@ if ($navigation !== null) {
         ]],
         'settings' => ['label' => 'Settings', 'icon' => 'gear', 'links' => [
             ['label' => 'Workspace settings', 'href' => '/settings', 'icon' => 'gear'],
+            ['label' => 'Team Members', 'href' => '/settings/team', 'icon' => 'team'],
             ['label' => 'Billing', 'href' => '/billing', 'icon' => 'billing'],
             ['label' => 'Account', 'href' => '/account', 'icon' => 'users'],
             ['label' => 'Security', 'href' => '/account/security', 'icon' => 'lock'],

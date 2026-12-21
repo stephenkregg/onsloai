@@ -6,7 +6,10 @@ namespace App\Services;
 
 use PDO;
 
-/** Sends plain-text emails through Resend, if Resend is set up in Super Admin → Settings → API Keys. */
+/**
+ * Sends emails through Resend, if Resend is set up in Super Admin → Settings → API Keys.
+ * Plain text always goes out; an optional HTML version is sent alongside it for clients that show HTML.
+ */
 final class MailService
 {
     public function __construct(private readonly PDO $pdo)
@@ -14,7 +17,7 @@ final class MailService
     }
 
     /** Returns "sent", "email not set up", or "failed: …". Never throws. */
-    public function send(string $to, string $subject, string $text): string
+    public function send(string $to, string $subject, string $text, ?string $html = null): string
     {
         if (!filter_var($to, FILTER_VALIDATE_EMAIL) || str_ends_with(strtolower($to), '.invalid')) {
             return 'not sent (no real email address)';
@@ -44,7 +47,11 @@ final class MailService
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 15,
             CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $apiKey, 'Content-Type: application/json'],
-            CURLOPT_POSTFIELDS => json_encode(['from' => 'ONSLO AI <' . $from . '>', 'to' => [$to], 'subject' => $subject, 'text' => $text], JSON_THROW_ON_ERROR),
+            CURLOPT_POSTFIELDS => json_encode(
+                ['from' => 'ONSLO AI <' . $from . '>', 'to' => [$to], 'subject' => $subject, 'text' => $text]
+                    + ($html !== null && $html !== '' ? ['html' => $html] : []),
+                JSON_THROW_ON_ERROR
+            ),
         ]);
         $body = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);

@@ -450,6 +450,18 @@ document.addEventListener('click', function (event) {
     button.title = 'Switch to ' + (next === 'dark' ? 'light' : 'dark') + ' mode';
 });
 
+// Team seats bar (widths are set here because the Content-Security-Policy blocks inline styles),
+// and the one-time invitation link selects itself for copying.
+Array.prototype.forEach.call(document.querySelectorAll('[data-seat-percent]'), function (bar) {
+    var percent = Math.max(0, Math.min(100, parseInt(bar.getAttribute('data-seat-percent'), 10) || 0));
+    bar.style.width = percent + '%';
+});
+document.addEventListener('focusin', function (event) {
+    if (event.target instanceof HTMLInputElement && event.target.hasAttribute('data-select-on-focus')) {
+        event.target.select();
+    }
+});
+
 // Forms marked data-confirm-submit ask before they send (e.g. removing a team member).
 document.addEventListener('submit', function (event) {
     var form = event.target;
