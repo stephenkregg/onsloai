@@ -384,7 +384,7 @@ final class TeamInvitationService
             . "Use this email address ({$inviteeEmail}) to sign in, or to create your free ONSLO AI account if you don't have one yet.\n"
             . "This link works once and expires on {$expiresOn}.\n\n"
             . "If you weren't expecting this invitation, you can ignore this email.\n\n— ONSLO AI";
-        $logoUrl = AccountEmailService::url('/assets/brand/app-icon-180.png');
+        $logoUrl = AccountEmailService::url('/assets/onslo-ai-logo-web.png');
         ob_start();
         require dirname(__DIR__, 2) . '/resources/views/emails/team-invitation.php';
         $html = (string) ob_get_clean();

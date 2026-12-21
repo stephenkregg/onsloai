@@ -3204,3 +3204,31 @@ html[data-theme="dark"] body .app-shell.sidebar-collapsed .sidebar-brand img.log
 .gd-tree-link.gd-tree-depth-7, .gd-tree-link.gd-tree-depth-8 { padding-left: 70px; }
 .gd-tree-link:not(.gd-tree-depth-1) .gd-tree-icon { transform: scale(.88); }
 .gd-breadcrumb a[data-gd-crumb].is-drop, .gd-breadcrumb a[data-gd-drop-root].is-drop, .gd-tree-drive.is-drop { outline: 2px dashed #2f7bff; outline-offset: 2px; border-radius: 6px; }
+
+/* ONSLO AI logo (docs/brand.md). Proportions are always kept: set a height, never both width and height. */
+.onslo-logo { display: block; width: auto; max-width: 100%; height: auto; object-fit: contain; }
+.onslo-logo-badge { box-sizing: content-box; padding: 7px 12px; border-radius: 10px; background: #000; }
+.onslo-icon { display: block; border-radius: 22%; }
+.public-header .brand.public-brand { flex: 0 1 auto; min-width: 0; }
+.public-header .brand.public-brand img.onslo-logo { height: 34px; width: auto; max-width: none; }
+@media (max-width: 900px) { .public-header .brand.public-brand img.onslo-logo { height: 30px; } }
+@media (max-width: 600px) { .public-header .brand.public-brand img.onslo-logo { height: 22px; padding: 6px 9px; border-radius: 8px; } }
+.offline-logo.onslo-logo { width: auto; height: 34px; margin: 0 auto 18px; }
+.ai-shared-brand { display: inline-flex; text-decoration: none; }
+.ai-shared-brand img.onslo-logo { height: 24px; padding: 5px 9px; border-radius: 8px; }
+/* Member and Admin side menu: full logo when expanded, the ONSLO symbol when collapsed. */
+html body .sidebar .sidebar-brand img.sidebar-logo { display: block; height: 25px !important; width: auto !important; max-width: 148px !important; object-fit: contain; object-position: left center; }
+html body .sidebar .sidebar-brand img.sidebar-logo-icon { display: none; height: 34px !important; width: 34px !important; max-width: none !important; border-radius: 8px; }
+html body .app-shell.sidebar-collapsed .sidebar-brand img.sidebar-logo { display: none !important; }
+html body .app-shell.sidebar-collapsed .sidebar-brand img.sidebar-logo-icon { display: block !important; }
+/* Light mode: the white letters sit on the logo's own black so they stay legible. */
+html[data-theme="light"] body .sidebar .sidebar-brand img.sidebar-logo { box-sizing: content-box; height: 21px !important; max-width: 128px !important; padding: 6px 9px; border-radius: 8px; background: #000; }
+/* Phones: the side menu slides away, so the top bar carries a small logo. */
+.mobile-brand { display: none; }
+@media (max-width: 680px) {
+    .app-shell:not(.is-app-fullscreen) .main-pane-toolbar { left: 12px; }
+    .mobile-brand { display: inline-flex; align-items: center; margin-right: auto; text-decoration: none; }
+    .mobile-brand img.mobile-logo { height: 20px; width: auto; max-width: 132px; }
+    html[data-theme="light"] .mobile-brand img.mobile-logo { box-sizing: content-box; height: 16px; padding: 5px 8px; border-radius: 7px; background: #000; }
+    .main-content { padding-top: 52px; }
+}

@@ -203,3 +203,33 @@ function appzone_image_url(mixed $path, string $fallback = '/assets/images/appzo
     return str_starts_with($path, '/assets/images/appzone/') || str_starts_with($path, '/uploads/appzone/') ? $path : $fallback;
 }
 
+
+/**
+ * ONSLO AI brand assets, all in public/assets/ (see docs/brand.md). Every page uses these helpers so the
+ * logo and icons come from one place. URLs carry the file's modification time so browsers pick up changes.
+ */
+function brand_asset_url(string $file): string
+{
+    $file = ltrim($file, '/');
+
+    return '/assets/' . $file . '?v=' . (int) @filemtime(dirname(__DIR__) . '/public/assets/' . $file);
+}
+
+/**
+ * The full ONSLO AI logo (transparent web copy of public/assets/onslo-ai-logo.png). Its white letters need a
+ * dark surface: add the "onslo-logo-badge" class on light backgrounds to sit it on the logo's own black.
+ */
+function brand_logo(string $class = '', string $alt = 'ONSLO AI'): string
+{
+    return '<img class="onslo-logo' . ($class !== '' ? ' ' . e($class) : '') . '" src="' . e(brand_asset_url('onslo-ai-logo-web.png'))
+        . '" alt="' . e($alt) . '" width="1200" height="209" decoding="async">';
+}
+
+/** The ONSLO symbol on its black tile (collapsed menus, small spaces). */
+function brand_icon(string $class = '', int $size = 64, string $alt = 'ONSLO AI'): string
+{
+    $file = in_array($size, [16, 32, 48, 64, 128, 256], true) ? 'onslo-icon-' . $size . '.png' : 'onslo-icon-64.png';
+
+    return '<img class="onslo-icon' . ($class !== '' ? ' ' . e($class) : '') . '" src="' . e(brand_asset_url($file))
+        . '" alt="' . e($alt) . '" width="' . $size . '" height="' . $size . '" decoding="async">';
+}

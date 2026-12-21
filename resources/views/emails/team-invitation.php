@@ -22,11 +22,8 @@
                     <td style="padding:0 0 20px 0;">
                         <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                             <tr>
-                                <td style="vertical-align:middle;padding-right:10px;">
-                                    <img src="<?= e($logoUrl) ?>" width="36" height="36" alt="" style="display:block;border:0;border-radius:8px;">
-                                </td>
-                                <td style="vertical-align:middle;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:22px;font-weight:700;letter-spacing:0.5px;color:#17191d;">
-                                    ONSLO <span style="color:#246bce;">AI</span>
+                                <td bgcolor="#000000" style="background-color:#000000;border-radius:10px;padding:10px 14px;">
+                                    <img src="<?= e($logoUrl) ?>" width="172" height="30" alt="ONSLO AI" style="display:block;border:0;width:172px;height:30px;">
                                 </td>
                             </tr>
                         </table>
