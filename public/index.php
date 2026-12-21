@@ -8,7 +8,8 @@ $publicRoot = __DIR__;
 $candidate = realpath($publicRoot . $assetPath);
 
 if (
-    (str_starts_with($assetPath, '/assets/') || str_starts_with($assetPath, '/uploads/appzone/') || str_starts_with($assetPath, '/downloads/'))
+    (str_starts_with($assetPath, '/assets/') || str_starts_with($assetPath, '/uploads/appzone/') || str_starts_with($assetPath, '/downloads/')
+        || in_array($assetPath, ['/favicon.ico', '/favicon.svg', '/site.webmanifest'], true))
     && is_string($candidate)
     && str_starts_with($candidate, $publicRoot . DIRECTORY_SEPARATOR)
     && is_file($candidate)
@@ -26,6 +27,8 @@ if (
         'woff' => 'font/woff',
         'woff2' => 'font/woff2',
         'app' => 'application/zip',
+        'ico' => 'image/x-icon',
+        'webmanifest' => 'application/manifest+json',
     ];
     header('Content-Type: ' . ($contentTypes[$extension] ?? 'application/octet-stream'));
     header('Cache-Control: public, max-age=3600');

@@ -23,16 +23,16 @@ $cssVersion = (int) @filemtime(dirname(__DIR__, 3) . '/public/assets/css/app.css
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title><?= e($title) ?> · ONSLO</title>
+    <title><?= e($title) ?> · ONSLO AI</title>
     <meta property="og:title" content="<?= e($title) ?>">
     <meta property="og:description" content="<?= e(mb_substr(AssistantFormatter::plainText((string) $message['content']), 0, 200)) ?>">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<?php require dirname(__DIR__) . '/partials/brand-head.php'; ?>
     <link rel="stylesheet" href="/assets/css/app.css?v=<?= $cssVersion ?>">
 </head>
 <body class="ai-shared-page">
     <main class="ai-shared">
         <header class="ai-shared-head">
-            <strong class="ai-shared-brand">ONSLO</strong>
+            <a class="ai-shared-brand" href="/" aria-label="ONSLO AI home"><?= brand_logo('onslo-logo-badge') ?></a>
             <span>Shared answer · <?= e(substr((string) $message['created_at'], 0, 10)) ?></span>
         </header>
         <article class="assistant-message from-assistant">

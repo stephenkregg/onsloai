@@ -1400,6 +1400,13 @@ html[data-theme="dark"] .module-pane-mini button.module-pane-link { border: 0; b
 html[data-theme="dark"] .module-pane-mini .icon-tile { background: transparent; color: #a0a3a8; box-shadow: none; }
 html[data-theme="dark"] .module-pane-mini .module-pane-link:hover .icon-tile { background: #222224; }
 html[data-theme="dark"] .gd-breadcrumb a[data-gd-crumb].is-drop, html[data-theme="dark"] .gd-breadcrumb a[data-gd-drop-root].is-drop, html[data-theme="dark"] .gd-tree-drive.is-drop { outline: 2px dashed #2f7bff; }
+html[data-theme="dark"] .onslo-logo-badge { background: #000000; }
+html[data-theme="dark"] .ai-shared-brand { text-decoration: none; }
+html[data-theme="dark"][data-theme="light"] body .sidebar .sidebar-brand img.sidebar-logo { background: #000000; }
+@media (max-width: 680px) {
+html[data-theme="dark"] .mobile-brand { text-decoration: none; }
+html[data-theme="dark"][data-theme="light"] .mobile-brand img.mobile-logo { background: #000000; }
+}
 
 html[data-theme="dark"] {
     color-scheme: dark;

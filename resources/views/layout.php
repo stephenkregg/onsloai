@@ -8,11 +8,7 @@ $theme = $user !== null ? (($_COOKIE['onslo_theme'] ?? 'dark') === 'light' ? 'li
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="<?= $theme === 'dark' ? '#111316' : '#f4f5f7' ?>">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="icon" href="/assets/brand/favicon-32.png" sizes="32x32" type="image/png">
-    <link rel="icon" href="/assets/brand/favicon-16.png" sizes="16x16" type="image/png">
-    <link rel="apple-touch-icon" href="/assets/brand/app-icon-180.png">
-    <link rel="manifest" href="/site.webmanifest">
+<?php require __DIR__ . '/partials/brand-head.php'; ?>
     <title><?= e(($title ?? 'Workspace') . ' · ' . $appName) ?></title>
     <link rel="stylesheet" href="/assets/css/app.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/app.css') ?>">
     <?php if ($user !== null): ?><link rel="stylesheet" href="/assets/css/dark.css?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/css/dark.css') ?>"><?php endif; ?>
@@ -206,7 +202,7 @@ if ($navigation !== null) {
     <div class="app-shell<?= $modulePane !== null ? ' has-module-pane' : '' ?><?= (int) ($appWindowMode ?? 0) === 3 ? ' is-app-fullscreen' : '' ?>" data-app-shell>
         <aside class="sidebar" id="app-sidebar" aria-label="Main navigation">
             <div class="sidebar-head">
-                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO home"><img class="logo-for-dark" src="/assets/brand/onslo-wordmark-dark.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-dark.svg') ?>" alt="ONSLO"><img class="logo-for-light" src="/assets/brand/onslo-wordmark-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-light.svg') ?>" alt="ONSLO"><img class="logo-o logo-o-for-dark" src="/assets/brand/onslo-o-dark.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-o-dark.svg') ?>" alt="ONSLO"><img class="logo-o logo-o-for-light" src="/assets/brand/onslo-o-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-o-light.svg') ?>" alt="ONSLO"></a>
+                <a class="brand sidebar-brand" href="/assistant" aria-label="ONSLO AI home"><?= brand_logo('sidebar-logo') ?><?= brand_icon('sidebar-logo-icon', 64) ?></a>
                 <button class="sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="true" aria-label="Collapse the sidebar to icons" title="Collapse to icons"><?= $icon('sidebar') ?></button>
             </div>
             <form class="sidebar-search" method="get" action="/search" role="search">
@@ -549,6 +545,7 @@ if ($navigation !== null) {
 
         <main class="main-content" id="app-main-content">
             <div class="main-pane-toolbar">
+                <a class="mobile-brand" href="/assistant" aria-label="ONSLO AI home"><?= brand_logo('mobile-logo') ?></a>
                 <button class="main-pane-toggle mobile-sidebar-toggle" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="false" aria-label="Open the menu" title="Menu"><?= $icon('sidebar') ?></button>
                 <?php if ($modulePane !== null): ?>
                     <button class="main-pane-toggle mobile-module-toggle" type="button" data-module-pane-mobile-toggle aria-controls="app-module-pane" aria-expanded="false" aria-label="Open module navigation" title="Module navigation"><?= $icon('apps') ?></button>
@@ -621,7 +618,7 @@ if ($navigation !== null) {
     </div>
 <?php else: ?>
     <header class="public-header">
-        <a class="brand" href="/"><img src="/assets/brand/onslo-wordmark-light.svg?v=<?= (int) @filemtime(dirname(__DIR__, 2) . '/public/assets/brand/onslo-wordmark-light.svg') ?>" alt="ONSLO"></a>
+        <a class="brand public-brand" href="/" aria-label="ONSLO AI home"><?= brand_logo('onslo-logo-badge public-logo') ?></a>
         <nav aria-label="Account navigation">
             <a class="text-link header-login" href="/login">Login</a>
             <a class="button button-small header-cta" href="/register">Get Started FREE</a>
