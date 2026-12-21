@@ -660,6 +660,17 @@ html { scroll-behavior: smooth; }
 .team-member-details strong { font-size: 13px; }
 .team-member-details > span { color: var(--muted); font-size: 12px; }
 .team-member-row a.button { flex: 0 0 auto; }
+.team-section-heading > .button { flex: 0 0 auto; white-space: nowrap; }
+.team-seat-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.team-seat-stat { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: #f8f9fb; }
+.team-seat-stat strong { font-size: 22px; line-height: 1.1; color: var(--text, #17191d); }
+.team-seat-stat span { color: var(--muted); font-size: 12px; }
+.team-seat-stat.is-available { border-color: #b9d0f2; background: #edf4ff; }
+.team-seat-stat.is-available strong { color: var(--blue); }
+.team-seat-bar { height: 6px; margin-top: 14px; overflow: hidden; border-radius: 999px; background: #e7eaee; }
+.team-seat-bar-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--blue); transition: width .3s ease; }
+.team-invite-link-input { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid #b9d0f2; border-radius: 7px; background: #edf4ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+@media (max-width: 700px) { .team-seat-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .team-invite-form { display: flex; align-items: flex-end; gap: 12px; margin-top: 16px; }
 .team-invite-form label { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
 .team-invite-form input { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid #d8dce2; border-radius: 7px; background: #fff; }

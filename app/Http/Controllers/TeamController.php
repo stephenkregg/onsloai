@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Auth\Gate;
+use App\Services\RateLimiter;
+use App\Services\TeamInvitationService;
 use App\Services\TeamService;
 use App\Support\Csrf;
 
@@ -12,13 +14,33 @@ final class TeamController
 {
     public function index(): void
     {
+        $this->renderTeamPage('/team', 'Team');
+    }
+
+    /** Settings → Team Members: the same team management, inside Settings. */
+    public function settings(): void
+    {
+        $this->renderTeamPage('/settings/team', 'Team Members');
+    }
+
+    private function renderTeamPage(string $basePath, string $title): void
+    {
         $user = $this->requireWorkspaceUser();
         $teams = new TeamService(app_db());
         $teams->ensurePaidTeam((int) $user['id']);
+        $summary = $teams->summaryForUser((int) $user['id']);
+        // A link is shown to the Host once, right after it is created, only when the email could not be sent.
+        $inviteLink = $_SESSION['_team_invite_link'] ?? null;
+        unset($_SESSION['_team_invite_link']);
         render('team/index', [
-            'title' => 'Team',
+            'title' => $title,
             'user' => $user,
-            'teamSummary' => $summary = $teams->summaryForUser((int) $user['id']),
+            'teamBasePath' => $basePath,
+            'inSettings' => $basePath === '/settings/team',
+            'seatSummary' => $summary['team'] !== null ? $teams->seatSummary((int) $summary['team']['host_user_id']) : null,
+            'inviteLink' => is_array($inviteLink) ? $inviteLink : null,
+            'invitationLinksReady' => TeamService::hasInvitationLinkColumns(app_db()),
+            'teamSummary' => $summary,
             'canManageTeam' => $summary['team'] !== null && Gate::allows($user, 'team.manage', (int) $summary['team']['id']),
             'isTeamHost' => $summary['team'] !== null && Gate::allows($user, 'team.host', (int) $summary['team']['id']),
             'teamActivity' => $summary['team'] !== null && Gate::allows($user, 'team.activity.view', (int) $summary['team']['id'])
@@ -40,7 +62,7 @@ final class TeamController
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/team');
+        redirect($this->returnPath());
     }
 
     public function invite(): void
@@ -51,19 +73,121 @@ final class TeamController
         }
 
         try {
-            $teams = new TeamService(app_db());
             $email = is_string($_POST['email'] ?? null) ? $_POST['email'] : '';
-            $hostId = $this->actingHostId($user);
-            $teams->invite($hostId, $email);
-            $emailStatus = $teams->sendInvitationEmail((int) $user['id'], $email);
-            $this->log($user, 'invite.email', null, strtolower(trim($email)));
-            set_flash_message('success', $emailStatus === 'sent'
-                ? 'Invitation sent by email. The invitee can accept it from Team after signing in with that email.'
-                : 'Invitation created, but the email was not sent (' . $emailStatus . '). The invitee can still accept it from Team after signing in with that email.');
+            $result = (new TeamInvitationService(app_db()))->create((int) $user['id'], $this->actingHostId($user), $email);
+            $this->reportInvitation($result, strtolower(trim($email)), false);
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/team');
+        redirect($this->returnPath());
+    }
+
+    /** Emails a fresh link for a pending or expired invitation; the old link stops working. */
+    public function resendInvitation(): void
+    {
+        $user = $this->requireWorkspaceUser();
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        $invitationId = filter_var($_POST['invitation_id'] ?? null, FILTER_VALIDATE_INT);
+        try {
+            if ($invitationId === false || $invitationId === null || $invitationId < 1) {
+                throw new \InvalidArgumentException('That invitation could not be found.');
+            }
+            $result = (new TeamInvitationService(app_db()))->resend((int) $user['id'], $this->actingHostId($user), (int) $invitationId);
+            $this->reportInvitation($result, (string) ($_POST['email'] ?? ''), true);
+        } catch (\InvalidArgumentException $exception) {
+            set_flash_message('error', $exception->getMessage());
+        }
+        redirect($this->returnPath());
+    }
+
+    /**
+     * GET /team/invitations/accept/{token}: open to everyone. Shows the invitation, and stores the token in the
+     * session so it survives sign-in or registration. Nothing is accepted without a signed-in POST.
+     */
+    public function showInvitationLink(string $token): void
+    {
+        $pdo = app_db();
+        if (!(new RateLimiter($pdo))->attempt(RateLimiter::key('team-invite:view:ip', (string) ($_SERVER['REMOTE_ADDR'] ?? '')), 60, 900)) {
+            render('team/invitation', ['title' => 'Team invitation', 'invitation' => ['status' => 'limited'], 'token' => '', 'flashMessage' => null, 'accountExists' => false], 429);
+
+            return;
+        }
+        $invitation = (new TeamInvitationService($pdo))->lookup($token);
+        if ($invitation['status'] === 'pending') {
+            $_SESSION['pending_team_invite'] = $token;
+        } elseif (($_SESSION['pending_team_invite'] ?? null) === $token) {
+            unset($_SESSION['pending_team_invite']);
+        }
+        $user = current_user();
+        $accountExists = false;
+        if ($user === null && $invitation['status'] === 'pending') {
+            $exists = $pdo->prepare('SELECT 1 FROM users WHERE LOWER(email) = :email');
+            $exists->execute(['email' => strtolower((string) $invitation['email'])]);
+            $accountExists = $exists->fetchColumn() !== false;
+        }
+        $status = match ($invitation['status']) {
+            'pending' => 200,
+            'expired', 'accepted' => 410,
+            default => 404,
+        };
+        render('team/invitation', [
+            'title' => 'Team invitation',
+            'user' => $user,
+            'invitation' => $invitation,
+            'token' => $invitation['status'] === 'pending' ? $token : '',
+            'accountExists' => $accountExists,
+            'emailMatches' => $user !== null && isset($invitation['email'])
+                && strtolower((string) $user['email']) === strtolower((string) $invitation['email']),
+            'flashMessage' => take_flash_message(),
+        ], $status);
+    }
+
+    /** POST /team/invitations/accept: the signed-in invitee accepts the link they opened. */
+    public function acceptInvitationLink(): void
+    {
+        $user = current_user();
+        $token = is_string($_POST['token'] ?? null) ? $_POST['token'] : (string) ($_SESSION['pending_team_invite'] ?? '');
+        if (preg_match(TeamInvitationService::TOKEN_PATTERN, $token) !== 1) {
+            set_flash_message('error', 'This invitation link is invalid.');
+            redirect($user === null ? '/login' : '/team');
+        }
+        if ($user === null) {
+            $_SESSION['pending_team_invite'] = $token;
+            set_flash_message('error', 'Sign in to accept your invitation.');
+            redirect('/login');
+        }
+        if (!$this->validateCsrf()) {
+            return;
+        }
+        if (!(new RateLimiter(app_db()))->attempt('team-invite:accept:user:' . (int) $user['id'], 10, 900)) {
+            set_flash_message('error', 'Too many attempts. Please wait a few minutes and try again.');
+            redirect(TeamInvitationService::ACCEPT_PATH . $token);
+        }
+        try {
+            (new TeamInvitationService(app_db()))->acceptByToken((int) $user['id'], $token);
+            unset($_SESSION['pending_team_invite']);
+            set_flash_message('success', 'Welcome to the team! Your Team Member access is active.');
+            redirect($this->returnPath());
+        } catch (\InvalidArgumentException $exception) {
+            set_flash_message('error', $exception->getMessage());
+            redirect(TeamInvitationService::ACCEPT_PATH . $token);
+        }
+    }
+
+    /** @param array{id: int, url: string, emailStatus: string} $result */
+    private function reportInvitation(array $result, string $email, bool $resent): void
+    {
+        if ($result['emailStatus'] === 'sent') {
+            set_flash_message('success', ($resent ? 'Invitation resent' : 'Invitation sent') . ' to ' . $email
+                . '. The link works once and expires in 7 days.' . ($resent ? ' The previous link no longer works.' : ''));
+
+            return;
+        }
+        $_SESSION['_team_invite_link'] = ['url' => $result['url'], 'email' => $email];
+        set_flash_message('error', 'The invitation was ' . ($resent ? 'renewed' : 'created') . ', but the email was not sent ('
+            . $result['emailStatus'] . '). Copy the invitation link below and send it yourself. It is shown only once.');
     }
 
     public function invitePhone(): void
@@ -91,7 +215,7 @@ final class TeamController
             }
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/team');
+        redirect($this->returnPath());
     }
 
     public function phoneInvitation(): void
@@ -100,7 +224,7 @@ final class TeamController
         $token = is_string($tokenInput) ? $tokenInput : '';
         if (preg_match('/\A[a-f0-9]{64}\z/', $token) !== 1) {
             set_flash_message('error', 'That phone invitation link is invalid or expired.');
-            redirect('/team');
+            redirect($this->returnPath());
         }
         $_SESSION['pending_team_phone_invite'] = $token;
         if (current_user() === null) {
@@ -125,7 +249,7 @@ final class TeamController
         if (!is_string($token) || preg_match('/\A[a-f0-9]{64}\z/', $token) !== 1) {
             unset($_SESSION['pending_team_phone_invite']);
             set_flash_message('error', 'That phone invitation link is invalid or expired.');
-            redirect('/team');
+            redirect($this->returnPath());
         }
 
         try {
@@ -133,7 +257,7 @@ final class TeamController
             $this->log($user, 'member.joined', (int) $user['id']);
             unset($_SESSION['pending_team_phone_invite']);
             set_flash_message('success', 'You joined the team.');
-            redirect('/team');
+            redirect($this->returnPath());
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
             redirect('/team/phone-invite');
@@ -150,7 +274,7 @@ final class TeamController
         $cancelled = $id !== false && $id !== null && $id > 0
             && (new TeamService(app_db()))->cancelPhoneInvitation($this->actingHostId($user), (int) $id);
         set_flash_message($cancelled ? 'success' : 'error', $cancelled ? 'Phone invitation cancelled.' : 'That phone invitation could not be cancelled.');
-        redirect('/team');
+        redirect($this->returnPath());
     }
 
     public function accept(): void
@@ -162,7 +286,7 @@ final class TeamController
         $invitationId = filter_var($_POST['invitation_id'] ?? null, FILTER_VALIDATE_INT);
         if ($invitationId === false || $invitationId === null || $invitationId < 1) {
             set_flash_message('error', 'That invitation could not be found.');
-            redirect('/team');
+            redirect($this->returnPath());
         }
 
         try {
@@ -172,7 +296,7 @@ final class TeamController
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/team');
+        redirect($this->returnPath());
     }
 
     /** Change a member's team role: Manager, Member or Viewer. */
@@ -243,7 +367,7 @@ final class TeamController
         } catch (\App\Auth\AuthorizationException | \InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
-        redirect('/team');
+        redirect($this->returnPath());
     }
 
     private function tellMember(int $memberId, string $subject, string $body): void
@@ -280,8 +404,11 @@ final class TeamController
         $invitationId = filter_var($_POST['invitation_id'] ?? null, FILTER_VALIDATE_INT);
         $cancelled = $invitationId !== false && $invitationId !== null && $invitationId > 0
             && (new TeamService(app_db()))->cancelInvitation($this->actingHostId($user), (int) $invitationId);
-        set_flash_message($cancelled ? 'success' : 'error', $cancelled ? 'Invitation cancelled.' : 'That invitation could not be cancelled.');
-        redirect('/team');
+        if ($cancelled) {
+            $this->log($user, 'invite.cancelled', null, is_string($_POST['email'] ?? null) ? mb_substr(strtolower(trim($_POST['email'])), 0, 255) : '');
+        }
+        set_flash_message($cancelled ? 'success' : 'error', $cancelled ? 'Invitation cancelled. Its link no longer works.' : 'That invitation could not be cancelled. It may already have been accepted.');
+        redirect($this->returnPath());
     }
 
     public function declineInvitation(): void
@@ -294,7 +421,13 @@ final class TeamController
         $declined = $invitationId !== false && $invitationId !== null && $invitationId > 0
             && (new TeamService(app_db()))->declineInvitation((int) $user['id'], (int) $invitationId);
         set_flash_message($declined ? 'success' : 'error', $declined ? 'Invitation declined.' : 'That invitation could not be declined.');
-        redirect('/team');
+        redirect($this->returnPath());
+    }
+
+    /** Management forms post back to the page they came from: Team, or Settings → Team Members. */
+    private function returnPath(): string
+    {
+        return ($_POST['return_to'] ?? '') === '/settings/team' ? '/settings/team' : '/team';
     }
 
     private function validateCsrf(): bool

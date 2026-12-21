@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Support\Env;
 use PDO;
+use PDOException;
 use RuntimeException;
 
 final class TeamService
@@ -106,8 +107,15 @@ final class TeamService
             $memberCount = max(0, count($members) - 1);
             if ($team['role_key'] === 'host' || ($team['member_role'] === 'manager' && $team['member_status'] === 'active')) {
                 $inviteStatement = $this->pdo->prepare(
-                    'SELECT id, email, created_at FROM team_invitations
-                     WHERE team_id = :team_id ORDER BY created_at, id'
+                    self::hasInvitationLinkColumns($this->pdo)
+                        ? 'SELECT i.id, i.email, i.created_at, i.expires_at, i.last_sent_at, i.send_count,
+                                  CASE WHEN i.token_hash IS NULL THEN 0 ELSE 1 END AS has_link,
+                                  u.first_name AS inviter_first_name, u.last_name AS inviter_last_name
+                           FROM team_invitations i LEFT JOIN users u ON u.id = i.invited_by
+                           WHERE i.team_id = :team_id ORDER BY i.created_at, i.id'
+                        : 'SELECT id, email, created_at, NULL AS expires_at, NULL AS last_sent_at, 0 AS send_count,
+                                  0 AS has_link, NULL AS inviter_first_name, NULL AS inviter_last_name
+                           FROM team_invitations WHERE team_id = :team_id ORDER BY created_at, id'
                 );
                 $inviteStatement->execute(['team_id' => $team['id']]);
                 $invitations = $inviteStatement->fetchAll(PDO::FETCH_ASSOC);
@@ -136,7 +144,7 @@ final class TeamService
              JOIN users h ON h.id = t.host_user_id
              WHERE LOWER(i.email) = :email AND NOT EXISTS (
                  SELECT 1 FROM team_members tm WHERE tm.user_id = :user_id
-             )
+             )' . $this->unexpiredInvitationSql('i') . '
              ORDER BY i.created_at, i.id'
         );
         $incomingStatement->execute(['email' => strtolower($email), 'user_id' => $userId]);
@@ -171,7 +179,7 @@ final class TeamService
         $emailStatement = $this->pdo->prepare('SELECT email FROM users WHERE id = :user_id');
         $emailStatement->execute(['user_id' => $hostUserId]);
         $email = $emailStatement->fetchColumn();
-        $invitation = $this->pdo->prepare('SELECT 1 FROM team_invitations WHERE LOWER(email) = :email LIMIT 1');
+        $invitation = $this->pdo->prepare('SELECT 1 FROM team_invitations WHERE LOWER(email) = :email' . $this->unexpiredInvitationSql() . ' LIMIT 1');
         $invitation->execute(['email' => strtolower((string) $email)]);
         if ($invitation->fetchColumn() !== false) {
             throw new \InvalidArgumentException('Accept or decline your pending team invitation before creating a team.');
@@ -440,62 +448,13 @@ final class TeamService
             }
         }
 
+    /**
+     * Accepts an email invitation from the Team page (the signed-in email must match the invite).
+     * The same checks as an invitation link apply: see TeamInvitationService::acceptById().
+     */
     public function acceptInvitation(int $userId, int $invitationId): void
     {
-        $emailStatement = $this->pdo->prepare('SELECT email FROM users WHERE id = :user_id');
-        $emailStatement->execute(['user_id' => $userId]);
-        $email = $emailStatement->fetchColumn();
-        if (!is_string($email)) {
-            throw new RuntimeException('The signed-in account could not be found.');
-        }
-
-        $this->pdo->beginTransaction();
-        try {
-            $invitationStatement = $this->pdo->prepare(
-                'SELECT id, team_id FROM team_invitations
-                 WHERE id = :id AND LOWER(email) = :email LIMIT 1'
-            );
-            $invitationStatement->execute(['id' => $invitationId, 'email' => strtolower($email)]);
-            $invitation = $invitationStatement->fetch(PDO::FETCH_ASSOC);
-            if ($invitation === false) {
-                throw new \InvalidArgumentException('That invitation is no longer available for your account.');
-            }
-
-            $alreadyMember = $this->pdo->prepare('SELECT 1 FROM team_members WHERE user_id = :user_id');
-            $alreadyMember->execute(['user_id' => $userId]);
-            if ($alreadyMember->fetchColumn() !== false) {
-                throw new \InvalidArgumentException('You already belong to a team.');
-            }
-
-            $teamId = (int) $invitation['team_id'];
-            $this->lockTeam($teamId);
-            $hostStatement = $this->pdo->prepare('SELECT host_user_id FROM teams WHERE id = :team_id');
-            $hostStatement->execute(['team_id' => $teamId]);
-            $hostUserId = $hostStatement->fetchColumn();
-            if ($hostUserId === false || !$this->isPaidHost((int) $hostUserId)) {
-                throw new \InvalidArgumentException('This team is suspended until its host has an active paid plan.');
-            }
-            if ($this->countInvitees($teamId) >= $this->seatLimit((int) $hostUserId)) {
-                throw new \InvalidArgumentException('This team has no available seats for your plan.');
-            }
-
-            $this->pdo->prepare(
-                'INSERT INTO team_members (team_id, user_id, role_key, joined_at)
-                 VALUES (:team_id, :user_id, :role_key, :joined_at)'
-            )->execute([
-                'team_id' => $teamId,
-                'user_id' => $userId,
-                'role_key' => 'member',
-                'joined_at' => gmdate('Y-m-d H:i:s'),
-            ]);
-            $this->pdo->prepare('DELETE FROM team_invitations WHERE id = :id')->execute(['id' => $invitationId]);
-            $this->pdo->commit();
-        } catch (\Throwable $exception) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
-            throw $exception;
-        }
+        (new TeamInvitationService($this->pdo))->acceptById($userId, $invitationId);
     }
 
     public function cancelInvitation(int $hostUserId, int $invitationId): bool
@@ -713,6 +672,66 @@ final class TeamService
         }
     }
 
+    /**
+     * Seats for a Host's team. Members hold seats permanently; pending (unexpired) invitations reserve
+     * one each, so a Host can never send more invitations than they have seats. Acceptance checks again.
+     *
+     * @return array{limit: int, occupied: int, reserved: int, available: int}
+     */
+    public function seatSummary(int $hostUserId): array
+    {
+        $limit = $this->seatLimit($hostUserId);
+        $teamStatement = $this->pdo->prepare('SELECT id FROM teams WHERE host_user_id = :host_user_id');
+        $teamStatement->execute(['host_user_id' => $hostUserId]);
+        $teamId = $teamStatement->fetchColumn();
+        $occupied = $teamId === false ? 0 : $this->countInvitees((int) $teamId);
+        $reserved = $teamId === false ? 0 : $this->countInvitations((int) $teamId);
+
+        return [
+            'limit' => $limit,
+            'occupied' => $occupied,
+            'reserved' => $reserved,
+            'available' => max(0, $limit - $occupied - $reserved),
+        ];
+    }
+
+    /** Whether the invitation-link migration (047) has run. */
+    public static function hasInvitationLinkColumns(PDO $pdo): bool
+    {
+        static $known = [];
+        $key = spl_object_id($pdo);
+        if (!isset($known[$key])) {
+            try {
+                $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+                if ($driver === 'sqlite') {
+                    $columns = array_column($pdo->query('PRAGMA table_info(team_invitations)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+                } else {
+                    $columns = $pdo->query(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = 'team_invitations'"
+                        . ($driver === 'mysql' ? ' AND table_schema = DATABASE()' : '')
+                    )->fetchAll(PDO::FETCH_COLUMN);
+                    $columns = array_map('strtolower', array_map('strval', $columns));
+                }
+                $known[$key] = in_array('token_hash', $columns, true) && in_array('expires_at', $columns, true);
+            } catch (\PDOException) {
+                $known[$key] = false;
+            }
+        }
+
+        return $known[$key];
+    }
+
+    /** " AND <alias>.expires_at > now" once the link migration has run (no expiry before it). */
+    public function unexpiredInvitationSql(string $alias = ''): string
+    {
+        if (!self::hasInvitationLinkColumns($this->pdo)) {
+            return '';
+        }
+        $column = ($alias !== '' ? $alias . '.' : '') . 'expires_at';
+
+        return " AND ({$column} IS NULL OR {$column} > " . $this->pdo->quote(gmdate('Y-m-d H:i:s')) . ')';
+    }
+
     /** SQL that keeps suspended members out, or nothing before the team-roles migration runs. */
     public static function activeMemberSql(PDO $pdo, string $alias): string
     {
@@ -766,7 +785,7 @@ final class TeamService
         ];
     }
 
-    private function teamIdForUser(int $userId): ?int
+    public function teamIdForUser(int $userId): ?int
     {
         $statement = $this->pdo->prepare('SELECT team_id FROM team_members WHERE user_id = :user_id LIMIT 1');
         $statement->execute(['user_id' => $userId]);
@@ -775,8 +794,12 @@ final class TeamService
         return $teamId === false ? null : (int) $teamId;
     }
 
-    private function hostTeamId(int $hostUserId): int
+    public function hostTeamId(int $hostUserId): int
     {
+        $own = $this->membership($hostUserId);
+        if ($own !== null && $own['role_key'] !== 'host') {
+            throw new \InvalidArgumentException('Only the Host Member or a Team Manager can manage invitations.');
+        }
         if (!$this->isPaidHost($hostUserId)) {
             throw new \InvalidArgumentException('An active paid plan is required to manage a team.');
         }
@@ -792,7 +815,7 @@ final class TeamService
         return (int) $teamId;
     }
 
-    private function countInvitees(int $teamId): int
+    public function countInvitees(int $teamId): int
     {
         $statement = $this->pdo->prepare(
             'SELECT COUNT(*) FROM team_members WHERE team_id = :team_id AND role_key <> :role_key'
@@ -802,9 +825,10 @@ final class TeamService
         return (int) $statement->fetchColumn();
     }
 
-    private function countInvitations(int $teamId): int
+    public function countInvitations(int $teamId): int
     {
-        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM team_invitations WHERE team_id = :team_id');
+        // Pending email invites reserve a seat until they are accepted, cancelled or expire.
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM team_invitations WHERE team_id = :team_id' . $this->unexpiredInvitationSql());
         $statement->execute(['team_id' => $teamId]);
         $emailCount = (int) $statement->fetchColumn();
         $phoneStatement = $this->pdo->prepare(
@@ -816,7 +840,7 @@ final class TeamService
         return $emailCount + (int) $phoneStatement->fetchColumn();
     }
 
-    private function lockTeam(int $teamId): void
+    public function lockTeam(int $teamId): void
     {
         $statement = $this->pdo->prepare(
             'UPDATE teams SET updated_at = :updated_at WHERE id = :team_id'

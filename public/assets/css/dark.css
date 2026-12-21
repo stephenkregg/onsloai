@@ -276,6 +276,14 @@ html[data-theme="dark"] .team-role, html[data-theme="dark"] .team-member-role { 
 html[data-theme="dark"] .team-member-row { border-top: 1px solid var(--line); text-decoration: none; }
 html[data-theme="dark"] .team-member-row:first-child { border-top: 0; }
 html[data-theme="dark"] .team-member-details > span { color: var(--muted); }
+html[data-theme="dark"] .team-seat-stat { border: 1px solid var(--line); background: #212a3a; }
+html[data-theme="dark"] .team-seat-stat strong { color: var(--text, #d7dae0); }
+html[data-theme="dark"] .team-seat-stat span { color: var(--muted); }
+html[data-theme="dark"] .team-seat-stat.is-available { border-color: #b9d0f2; background: #172945; }
+html[data-theme="dark"] .team-seat-stat.is-available strong { color: var(--blue); }
+html[data-theme="dark"] .team-seat-bar { background: #1f252c; }
+html[data-theme="dark"] .team-seat-bar-fill { background: var(--blue); }
+html[data-theme="dark"] .team-invite-link-input { border: 1px solid #b9d0f2; background: #172945; }
 html[data-theme="dark"] .team-invite-form input { border: 1px solid #343c46; background: #1a1a1a; }
 html[data-theme="dark"] .team-capacity-note { color: var(--muted); }
 html[data-theme="dark"] .messenger-contacts .team-member-row:hover { background: #192a43; }
@@ -1391,6 +1399,7 @@ html[data-theme="dark"] .assistant-message.is-typing [data-answer] > :last-child
 html[data-theme="dark"] .module-pane-mini button.module-pane-link { border: 0; background: transparent; }
 html[data-theme="dark"] .module-pane-mini .icon-tile { background: transparent; color: #a0a3a8; box-shadow: none; }
 html[data-theme="dark"] .module-pane-mini .module-pane-link:hover .icon-tile { background: #222224; }
+html[data-theme="dark"] .gd-breadcrumb a[data-gd-crumb].is-drop, html[data-theme="dark"] .gd-breadcrumb a[data-gd-drop-root].is-drop, html[data-theme="dark"] .gd-tree-drive.is-drop { outline: 2px dashed #2f7bff; }
 
 html[data-theme="dark"] {
     color-scheme: dark;

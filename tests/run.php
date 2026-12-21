@@ -156,6 +156,7 @@ assertTrue(
         '044_assistant_actions.php',
         '045_contacts.php',
         '046_builder_drafts.php',
+        '047_team_invitation_links.php',
     ],
     'Foundation, admin, and workspace migrations must apply.'
 );
@@ -946,6 +947,183 @@ try {
     $phoneTokenReuseRejected = true;
 }
 assertTrue($phoneTokenReuseRejected, 'A phone invitation token must only be accepted once.');
+// ---- Team invitation links (TeamInvitationService) ----------------------------------------------
+$previousAppUrl = getenv('APP_URL');
+putenv('APP_URL=https://www.onsloai.com');
+$invites = new App\Services\TeamInvitationService($pdo);
+$pdo->prepare(
+    'INSERT INTO membership_plans
+     (plan_key, display_name, price_cents, billing_interval, storage_quota_bytes, ai_budget_cents, team_seats, enabled, updated_at)
+     VALUES (:plan_key, :display_name, :price_cents, :billing_interval, :storage_quota_bytes, :ai_budget_cents, :team_seats, :enabled, :updated_at)'
+)->execute([
+    'plan_key' => 'link-test', 'display_name' => 'Link Test', 'price_cents' => 4999, 'billing_interval' => 'month',
+    'storage_quota_bytes' => 1073741824, 'ai_budget_cents' => 300, 'team_seats' => 2, 'enabled' => 1, 'updated_at' => gmdate('Y-m-d H:i:s'),
+]);
+$linkHost = $teamTestUser('link.host@example.com', 'Lina', 'Host');
+$pdo->prepare('UPDATE memberships SET plan_key = :plan_key WHERE user_id = :user_id')->execute(['plan_key' => 'link-test', 'user_id' => $linkHost['id']]);
+$teamService->createTeam((int) $linkHost['id']);
+$linkOther = $teamTestUser('link.other@example.com', 'Wrong', 'Person');
+$expectFailure = static function (callable $action, string $needle, string $message): void {
+    try {
+        $action();
+    } catch (InvalidArgumentException $exception) {
+        assertTrue($needle === '' || str_contains($exception->getMessage(), $needle), $message . ' (got: ' . $exception->getMessage() . ')');
+
+        return;
+    }
+    throw new RuntimeException($message . ' (no error was raised)');
+};
+$tokenFromUrl = static fn (string $url): string => substr($url, strlen('https://www.onsloai.com/team/invitations/accept/'));
+
+$first = $invites->create((int) $linkHost['id'], (int) $linkHost['id'], 'Link.Invitee@Example.com');
+assertTrue(
+    preg_match('#\Ahttps://www\.onsloai\.com/team/invitations/accept/[a-f0-9]{64}\z#', $first['url']) === 1,
+    'Invitation links must use APP_URL and /team/invitations/accept/<64-character token>.'
+);
+assertTrue($first['emailStatus'] === 'email not set up', 'Invitation emails must report, not throw, when Resend is not configured.');
+$firstToken = $tokenFromUrl($first['url']);
+$storedInvite = $pdo->query('SELECT * FROM team_invitations WHERE id = ' . (int) $first['id'])->fetch();
+assertTrue(
+    $storedInvite['email'] === 'link.invitee@example.com' && hash_equals((string) $storedInvite['token_hash'], hash('sha256', $firstToken))
+        && !str_contains(implode('|', array_map('strval', $storedInvite)), $firstToken),
+    'Only the SHA-256 hash of an invitation token may be stored, never the token itself.'
+);
+assertTrue(
+    abs(strtotime($storedInvite['expires_at'] . ' UTC') - (time() + 7 * 86400)) < 60 && (int) $storedInvite['send_count'] === 1,
+    'Invitation links must expire after seven days.'
+);
+$second = $invites->create((int) $linkHost['id'], (int) $linkHost['id'], 'link.second@example.com');
+assertTrue($tokenFromUrl($second['url']) !== $firstToken, 'Every invitation must have its own token.');
+$expectFailure(fn () => $invites->create((int) $linkHost['id'], (int) $linkHost['id'], 'link.invitee@example.com'), 'already pending', 'A second invitation to the same email must be refused.');
+assertTrue(
+    $teamService->seatSummary((int) $linkHost['id']) === ['limit' => 2, 'occupied' => 0, 'reserved' => 2, 'available' => 0],
+    'Pending invitations must reserve seats without counting as members.'
+);
+$expectFailure(fn () => $invites->create((int) $linkHost['id'], (int) $linkHost['id'], 'link.third@example.com'), 'member limit', 'Hosts must not invite beyond their seats.');
+$expectFailure(fn () => $invites->create((int) $linkOther['id'], (int) $linkOther['id'], 'someone@example.com'), '', 'Free Members must not send invitations.');
+
+$found = $invites->lookup($firstToken);
+assertTrue(
+    $found['status'] === 'pending' && $found['host_name'] === 'Lina Host' && $found['masked_email'] === 'l******@example.com',
+    'A valid link must show the Host and a masked invited email.'
+);
+assertTrue($invites->lookup(str_repeat('a', 64))['status'] === 'invalid' && $invites->lookup('not-a-token')['status'] === 'invalid', 'Unknown or malformed tokens must be invalid.');
+$expectFailure(fn () => $invites->acceptByToken((int) $linkOther['id'], $firstToken), 'l******@example.com', 'A link must only be accepted by the account with the invited email.');
+
+// Resend: one-minute cooldown, then a new token that replaces the old link.
+$expectFailure(fn () => $invites->resend((int) $linkHost['id'], (int) $linkHost['id'], $first['id']), 'just sent', 'Resending must wait a minute between emails.');
+$pdo->exec("UPDATE team_invitations SET last_sent_at = '" . gmdate('Y-m-d H:i:s', time() - 120) . "' WHERE id = " . (int) $first['id']);
+$resent = $invites->resend((int) $linkHost['id'], (int) $linkHost['id'], $first['id']);
+$resentToken = $tokenFromUrl($resent['url']);
+assertTrue(
+    $resentToken !== $firstToken && $invites->lookup($firstToken)['status'] === 'invalid' && $invites->lookup($resentToken)['status'] === 'pending',
+    'Resending must issue a new link and disable the previous one.'
+);
+
+// Expiry: the link stops working and the seat is released; resending revives it.
+$pdo->exec("UPDATE team_invitations SET expires_at = '" . gmdate('Y-m-d H:i:s', time() - 5) . "', last_sent_at = '" . gmdate('Y-m-d H:i:s', time() - 120) . "' WHERE id = " . (int) $first['id']);
+assertTrue($invites->lookup($resentToken)['status'] === 'expired', 'Links must expire.');
+$expectFailure(fn () => $invites->acceptByToken((int) $linkOther['id'], $resentToken), 'expired', 'Expired links must not be accepted.');
+assertTrue($teamService->seatSummary((int) $linkHost['id'])['reserved'] === 1, 'Expired invitations must not hold a seat.');
+$expectFailure(fn () => $teamService->acceptInvitation((int) $linkOther['id'], $first['id']), '', 'Expired invitations must not be accepted from the Team page either.');
+$revived = $invites->resend((int) $linkHost['id'], (int) $linkHost['id'], $first['id']);
+$revivedToken = $tokenFromUrl($revived['url']);
+assertTrue($invites->lookup($revivedToken)['status'] === 'pending', 'Resending an expired invitation must give it a fresh seven days.');
+
+// The invitee registers later (email not yet verified) and accepts through the link.
+$linkInvitee = $teamTestUser('link.invitee@example.com', 'Ivy', 'Invitee');
+$pdo->exec('UPDATE users SET email_verified_at = NULL WHERE id = ' . (int) $linkInvitee['id']);
+$invites->acceptByToken((int) $linkInvitee['id'], $revivedToken);
+$joined = $teamService->membership((int) $linkInvitee['id']);
+assertTrue(
+    $joined !== null && $joined['host_user_id'] === (int) $linkHost['id'] && $joined['role_key'] === 'member'
+        && $joined['member_role'] === 'member' && $joined['status'] === 'active'
+        && $teamService->sameTeam((int) $linkHost['id'], (int) $linkInvitee['id']),
+    'Accepting must add an active Team Member to the inviting Host\'s team.'
+);
+assertTrue(
+    $pdo->query('SELECT email_verified_at FROM users WHERE id = ' . (int) $linkInvitee['id'])->fetchColumn() !== null,
+    'Accepting through the emailed link must verify the invitee\'s email address.'
+);
+assertTrue(
+    (int) $pdo->query('SELECT COUNT(*) FROM team_invitations WHERE id = ' . (int) $first['id'])->fetchColumn() === 0
+        && (int) $pdo->query("SELECT COUNT(*) FROM team_invitation_acceptances WHERE token_hash = '" . hash('sha256', $revivedToken) . "' AND accepted_by = " . (int) $linkInvitee['id'])->fetchColumn() === 1,
+    'Accepted invitations must be recorded as accepted.'
+);
+assertTrue($invites->lookup($revivedToken)['status'] === 'accepted', 'A used link must show as already accepted.');
+$expectFailure(fn () => $invites->acceptByToken((int) $linkInvitee['id'], $revivedToken), 'already been accepted', 'A link must only be accepted once.');
+$expectFailure(fn () => $invites->create((int) $linkHost['id'], (int) $linkHost['id'], 'link.invitee@example.com'), 'already belongs to a team', 'Members must not be invited twice.');
+assertTrue(
+    $teamService->seatSummary((int) $linkHost['id']) === ['limit' => 2, 'occupied' => 1, 'reserved' => 1, 'available' => 0],
+    'Accepted members occupy seats and pending invitations still reserve theirs.'
+);
+
+// Seats are checked again at acceptance (e.g. after a downgrade), and a member already on a team can't join another.
+$linkSecond = $teamTestUser('link.second@example.com', 'Sam', 'Second');
+$secondToken = $tokenFromUrl($second['url']);
+$pdo->exec("UPDATE membership_plans SET team_seats = 1 WHERE plan_key = 'link-test'");
+$expectFailure(fn () => $invites->acceptByToken((int) $linkSecond['id'], $secondToken), 'no available seats', 'Acceptance must check available seats.');
+$pdo->exec("UPDATE membership_plans SET team_seats = 2 WHERE plan_key = 'link-test'");
+$pdo->prepare('INSERT INTO team_members (team_id, user_id, role_key, joined_at) VALUES ((SELECT id FROM teams WHERE host_user_id = :host), :user, :role, :now)')
+    ->execute(['host' => $teamOutsider['id'], 'user' => $linkSecond['id'], 'role' => 'member', 'now' => gmdate('Y-m-d H:i:s')]);
+$expectFailure(fn () => $invites->acceptByToken((int) $linkSecond['id'], $secondToken), 'another team', 'A member of another team must not accept a second membership.');
+$pdo->exec('DELETE FROM team_members WHERE user_id = ' . (int) $linkSecond['id']);
+
+// Resends are rate limited per invitation.
+for ($i = 0; $i < 3; $i++) {
+    $pdo->exec("UPDATE team_invitations SET last_sent_at = '" . gmdate('Y-m-d H:i:s', time() - 120) . "' WHERE id = " . (int) $second['id']);
+    $invites->resend((int) $linkHost['id'], (int) $linkHost['id'], $second['id']);
+}
+$pdo->exec("UPDATE team_invitations SET last_sent_at = '" . gmdate('Y-m-d H:i:s', time() - 120) . "' WHERE id = " . (int) $second['id']);
+$expectFailure(fn () => $invites->resend((int) $linkHost['id'], (int) $linkHost['id'], $second['id']), 'several times', 'Resending must be rate limited.');
+$expectFailure(fn () => $invites->resend((int) $linkOther['id'], (int) $linkOther['id'], $second['id']), '', 'Only the inviting team may resend an invitation.');
+
+// Cancelling disables the link.
+$latestSecondHash = (string) $pdo->query('SELECT token_hash FROM team_invitations WHERE id = ' . (int) $second['id'])->fetchColumn();
+assertTrue(!$teamService->cancelInvitation((int) $linkOther['id'], $second['id']), 'Other accounts must not cancel an invitation.');
+assertTrue($teamService->cancelInvitation((int) $linkHost['id'], $second['id']), 'Hosts must be able to cancel invitations.');
+assertTrue(
+    (int) $pdo->query("SELECT COUNT(*) FROM team_invitations WHERE token_hash = '" . $latestSecondHash . "'")->fetchColumn() === 0
+        && $teamService->seatSummary((int) $linkHost['id'])['available'] === 1,
+    'Cancelling must remove the link and release its seat.'
+);
+
+// The ONSLO-branded email.
+$renderedEmail = App\Services\TeamInvitationService::renderEmail('Lina <Host>', 'ivy@example.com', 'https://www.onsloai.com/team/invitations/accept/' . str_repeat('b', 64), 'January 1, 2027');
+assertTrue(
+    str_contains($renderedEmail['html'], '>Accept Invitation</a>') && str_contains($renderedEmail['html'], 'https://www.onsloai.com/team/invitations/accept/' . str_repeat('b', 64))
+        && str_contains($renderedEmail['html'], 'Lina &lt;Host&gt;') && !str_contains($renderedEmail['html'], 'Lina <Host>')
+        && str_contains($renderedEmail['html'], 'ONSLO') && str_contains($renderedEmail['text'], str_repeat('b', 64)),
+    'The invitation email must be ONSLO-branded, escape names and include the Accept Invitation button and URL.'
+);
+
+// The public acceptance page, for a guest.
+$savedSession = $_SESSION;
+unset($_SESSION['user_id'], $_SESSION['pending_team_invite']);
+$fresh = $invites->create((int) $linkHost['id'], (int) $linkHost['id'], 'link.guest@example.com');
+$freshToken = $tokenFromUrl($fresh['url']);
+ob_start();
+(new App\Http\Controllers\TeamController())->showInvitationLink($freshToken);
+$invitePage = (string) ob_get_clean();
+assertTrue(
+    str_contains($invitePage, 'Join Lina Host') && str_contains($invitePage, 'Create account and accept') && !str_contains($invitePage, 'link.guest@example.com')
+        && ($_SESSION['pending_team_invite'] ?? null) === $freshToken,
+    'Guests opening a link must see the invitation, a masked email and a way to register.'
+);
+ob_start();
+(new App\Http\Controllers\TeamController())->showInvitationLink(str_repeat('c', 64));
+$invalidPage = (string) ob_get_clean();
+assertTrue(str_contains($invalidPage, 'Invitation not found') && http_response_code() === 404, 'Unknown links must show a not-found page.');
+$_SESSION = $savedSession;
+
+$pdo->prepare('DELETE FROM users WHERE id IN (:a, :b, :c, :d)')->execute(['a' => $linkHost['id'], 'b' => $linkOther['id'], 'c' => $linkInvitee['id'], 'd' => $linkSecond['id']]);
+$pdo->exec("DELETE FROM membership_plans WHERE plan_key = 'link-test'");
+if ($previousAppUrl === false) {
+    putenv('APP_URL');
+} else {
+    putenv('APP_URL=' . $previousAppUrl);
+}
+// ------------------------------------------------------------------------------------------------
 $_GET = [];
 ob_start();
 (new App\Http\Controllers\TeamController())->index();

@@ -137,6 +137,7 @@ $router->get('/dashboard', [$dashboard, 'index']);
 $router->post('/dashboard/layout', [$dashboard, 'saveLayout']);
 $router->post('/dashboard/windows', [$dashboard, 'addWindow']);
 $router->get('/settings', [$settings, 'index']);
+$router->get('/settings/team', [$team, 'settings']);
 $router->post('/settings', [$settings, 'save']);
 $router->get('/storage', [$storage, 'index']);
 $router->post('/storage/drives', [$storage, 'createDrive']);
@@ -208,6 +209,8 @@ $router->post('/team/invitations/phone/cancel', [$team, 'cancelPhoneInvitation']
 $router->post('/team/accept', [$team, 'accept']);
 $router->post('/team/invitations/decline', [$team, 'declineInvitation']);
 $router->post('/team/invitations/cancel', [$team, 'cancelInvitation']);
+$router->post('/team/invitations/resend', [$team, 'resendInvitation']);
+$router->post('/team/invitations/accept', [$team, 'acceptInvitationLink']);
 $router->post('/team/members/role', [$team, 'updateMemberRole']);
 $router->post('/team/members/status', [$team, 'setMemberStatus']);
 $router->post('/team/members/remove', [$team, 'removeMember']);
@@ -340,8 +343,9 @@ if (!$offlineAllowed && (new App\Services\SiteStatusService(app_db(), dirname(__
 
 // New members confirm their email before using the workspace (only while email sending is set up).
 // Admins, people viewing as a member, and the pages needed to confirm or sign out are never held up.
-$verificationOpen = ['/verify-email', '/verify-email/resend', '/verify-email/confirm', '/logout', '/webhooks/stripe', '/terms', '/privacy', '/login', '/register'];
-if (is_string($path) && !in_array($path, $verificationOpen, true) && !isset($_SESSION['remote_view'])) {
+// Team invitation links stay open too: accepting one proves the invitee controls the invited inbox.
+$verificationOpen = ['/verify-email', '/verify-email/resend', '/verify-email/confirm', '/logout', '/webhooks/stripe', '/terms', '/privacy', '/login', '/register', '/team/invitations/accept'];
+if (is_string($path) && !in_array($path, $verificationOpen, true) && !str_starts_with($path, '/team/invitations/accept/') && !isset($_SESSION['remote_view'])) {
     $gateUser = current_user();
     if ($gateUser !== null && !$gateUser['is_admin']) {
         $accountEmails = new App\Services\AccountEmailService(app_db());
@@ -382,6 +386,13 @@ if ($usageArea !== '') {
     }
 }
 
+// Team invitation links: /team/invitations/accept/<64-character token>.
+if (is_string($path) && str_starts_with($path, '/team/invitations/accept/') && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
+    header('Referrer-Policy: no-referrer'); // keep the token out of Referer headers
+    header('Cache-Control: no-store');
+    $team->showInvitationLink(substr($path, strlen('/team/invitations/accept/')));
+    return;
+}
 if (is_string($path) && str_starts_with($path, '/appzone/run/') && in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)) {
     // Uploaded .app files: /appzone/run/<app id>/<token>/<path>, served sandboxed.
     $appZone->runPackageFile(substr($path, strlen('/appzone/run/')));
