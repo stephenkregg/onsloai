@@ -384,6 +384,9 @@
     var rows = Array.prototype.slice.call(list.querySelectorAll('[data-pane-app-row]'));
     var perPage = 10;
     var page = 1;
+    // Start on the page that holds the app open in the big window, so it stays in view.
+    var openIndex = rows.findIndex(function (row) { return row.classList.contains('is-open'); });
+    if (openIndex >= 0) { page = Math.floor(openIndex / perPage) + 1; }
     function render() {
         var term = search ? search.value.trim().toLowerCase() : '';
         var matches = rows.filter(function (row) { return term === '' || (row.getAttribute('data-name') || '').indexOf(term) !== -1; });

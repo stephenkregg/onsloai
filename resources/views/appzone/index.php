@@ -1,18 +1,6 @@
 <?php
 $requestPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/appzone'), PHP_URL_PATH);
 $catalogAction = $requestPath === '/apps' ? '/apps' : '/appzone';
-$activeTab = $priceFilter === 'free' ? 'free' : ($priceFilter === 'paid' ? 'paid' : ($sort === 'viewed' ? 'top-charts' : 'for-you'));
-$catalogTabs = [
-    ['key' => 'for-you', 'label' => 'For you', 'sort' => 'top', 'price' => 'all'],
-    ['key' => 'top-charts', 'label' => 'Top charts', 'sort' => 'viewed', 'price' => 'all'],
-    ['key' => 'free', 'label' => 'Free', 'sort' => 'top', 'price' => 'free'],
-    ['key' => 'paid', 'label' => 'Paid', 'sort' => 'top', 'price' => 'paid'],
-];
-$tabHref = static fn (array $tab): string => $catalogAction . '?' . http_build_query(array_filter([
-    'q' => $search,
-    'sort' => $tab['sort'],
-    'price' => $tab['price'],
-], static fn ($value): bool => $value !== ''));
 ?>
 <header class="appzone-store-header">
     <div class="appzone-store-identity">
@@ -32,11 +20,7 @@ $tabHref = static fn (array $tab): string => $catalogAction . '?' . http_build_q
     </form>
 </header>
 
-<nav class="appzone-category-tabs" aria-label="AppZone categories">
-    <?php foreach ($catalogTabs as $tab): ?>
-        <a href="<?= e($tabHref($tab)) ?>" <?= $activeTab === $tab['key'] ? 'aria-current="page"' : '' ?>><?= e($tab['label']) ?></a>
-    <?php endforeach; ?>
-</nav>
+<?php // Categories (For you, Top charts, Free, Paid…) are in the narrow AppZone window on the left. ?>
 
 <?php if ($flashMessage !== null): ?>
     <div class="admin-alert <?= e($flashMessage['type']) ?>" role="status"><?= e($flashMessage['message']) ?></div>

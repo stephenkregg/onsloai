@@ -471,9 +471,16 @@ if ($originalAssistantRequestUri === null) {
     $_SERVER['REQUEST_URI'] = $originalAssistantRequestUri;
 }
 $_GET = [];
+$originalAppZoneRequestUri = $_SERVER['REQUEST_URI'] ?? null;
+$_SERVER['REQUEST_URI'] = '/appzone';
 ob_start();
 (new App\Http\Controllers\AppZoneController())->index();
 $appZoneHtml = (string) ob_get_clean();
+if ($originalAppZoneRequestUri === null) {
+    unset($_SERVER['REQUEST_URI']);
+} else {
+    $_SERVER['REQUEST_URI'] = $originalAppZoneRequestUri;
+}
 assertTrue(
     str_contains($appZoneHtml, 'Premium Apps') && str_contains($appZoneHtml, 'appzone-premium-section')
         && str_contains($appZoneHtml, 'Top Items') && str_contains($appZoneHtml, 'Most Viewed')
@@ -484,7 +491,8 @@ assertTrue(
         && str_contains($appZoneHtml, 'Subscribe $6.99/mo') && str_contains($appZoneHtml, 'Subscribe $14.99/mo')
         && str_contains($appZoneHtml, 'src="/assets/images/appzone/design-studio.svg"')
         && str_contains($appZoneHtml, 'appzone-store-header') && str_contains($appZoneHtml, 'appzone-search-form')
-        && str_contains($appZoneHtml, 'appzone-category-tabs') && str_contains($appZoneHtml, '>AppZone</h1>')
+        && str_contains($appZoneHtml, 'module-pane-appzone') && str_contains($appZoneHtml, '>Top charts<')
+        && !str_contains($appZoneHtml, 'appzone-category-tabs') && str_contains($appZoneHtml, '>AppZone</h1>')
         && str_contains($appZoneHtml, 'class="appzone-app-image"')
         && str_contains($appZoneHtml, 'alt="Preview image for ONSLO Developer"')
         && str_contains($appZoneHtml, 'src="/assets/images/appzone/developer.svg"')
@@ -519,16 +527,35 @@ ob_start();
 (new App\Http\Controllers\AppZoneController())->index();
 $appsWorkspaceHtml = (string) ob_get_clean();
 assertTrue(
-    str_contains($appsWorkspaceHtml, 'My Apps') && str_contains($appsWorkspaceHtml, '>AppZone</h1>')
+    str_contains($appsWorkspaceHtml, '>AppZone</h1>') && str_contains($appsWorkspaceHtml, 'module-pane-appzone')
         && !str_contains($appsWorkspaceHtml, '>Installed</h2>')
-        && str_contains($appsWorkspaceHtml, 'Wordbase') && str_contains($appsWorkspaceHtml, 'Spreadsheets')
-        && str_contains($appsWorkspaceHtml, 'Notes') && str_contains($appsWorkspaceHtml, 'Fixture app')
-        && str_contains($appsWorkspaceHtml, '/apps/settings?app=notes')
-        && str_contains($appsWorkspaceHtml, '/appzone/open?id=' . $appId)
-        && str_contains($appsWorkspaceHtml, 'module-pane-app-launch')
+        && str_contains($appsWorkspaceHtml, '>For you<') && str_contains($appsWorkspaceHtml, '>Top charts<')
+        && str_contains($appsWorkspaceHtml, '>Free apps<') && str_contains($appsWorkspaceHtml, '>Paid apps<')
+        && str_contains($appsWorkspaceHtml, 'href="/apps"') && !str_contains($appsWorkspaceHtml, 'module-pane-app-launch')
+        && str_contains($appsWorkspaceHtml, 'Fixture app')
         && str_contains($appsWorkspaceHtml, 'Subscribe FREE')
         && str_contains($appsWorkspaceHtml, 'Subscribe $4.99/mo'),
-    'The Apps workspace must show AppZone beside the My Apps pane, with free and paid demos.'
+    'AppZone must open with its own narrow category window beside the big store window, with free and paid demos.'
+);
+$appsNavPosition = strpos($appsWorkspaceHtml, '<span class="nav-text">Apps</span>');
+$appZoneNavPosition = strpos($appsWorkspaceHtml, '<span class="nav-text">AppZone</span>');
+$storageNavPosition = strpos($appsWorkspaceHtml, '<span class="nav-text">Storage</span>');
+assertTrue(
+    $appsNavPosition !== false && $appZoneNavPosition !== false && $storageNavPosition !== false
+        && $appsNavPosition < $appZoneNavPosition && $appZoneNavPosition < $storageNavPosition,
+    'The main menu must list AppZone right after Apps.'
+);
+$_SERVER['REQUEST_URI'] = '/wordbase?view=notes';
+$_GET = ['view' => 'notes'];
+ob_start();
+(new App\Http\Controllers\WordbaseController())->index();
+$openAppHtml = (string) ob_get_clean();
+$_GET = [];
+assertTrue(
+    str_contains($openAppHtml, 'module-pane-apps') && str_contains($openAppHtml, 'data-pane-app-list')
+        && preg_match('#module-pane-app-row is-open"[^>]*>\s*<a class="module-pane-link active" href="/wordbase\?view=notes"#', $openAppHtml) === 1
+        && substr_count($openAppHtml, 'module-pane-app-row is-open') === 1,
+    'Opening an app must keep the My Apps list in the narrow window and highlight only that app.'
 );
 $notesApp = (new App\Services\NavigationService($pdo))->findApp((int) $user['id'], 'notes');
 assertTrue(
@@ -1177,12 +1204,12 @@ preg_match('/<nav class="sidebar-nav">(.*?)<\/nav>/s', $dashboardHtml, $sidebarM
 $sidebarHtml = $sidebarMatch[1] ?? '';
 $sidebarItems = array_map(
     static fn (string $label): bool => str_contains($sidebarHtml, 'title="' . $label . '"'),
-    ['Assistant', 'Messenger', 'Calander', 'Contacts', 'Apps', 'Storage', 'Upgrade', 'Help', 'Settings']
+    ['Assistant', 'Messenger', 'Calander', 'Contacts', 'Apps', 'AppZone', 'Storage', 'Upgrade', 'Help', 'Settings']
 );
 assertTrue(
     $sidebarHtml !== ''
         && !in_array(false, $sidebarItems, true)
-        && substr_count($sidebarHtml, 'class="nav-link') === 7
+        && substr_count($sidebarHtml, 'class="nav-link') === 8
         && str_contains($sidebarHtml, 'class="sidebar-upgrade-button') && preg_match_all('/class="sidebar-icon-link[ "]/', $sidebarHtml) === 3 && str_contains($sidebarHtml, 'title="Account"')
         && preg_match('/title="Team [0-9]+\/[0-9]+"/', $sidebarHtml) === 1
         && !str_contains($sidebarHtml, 'data-nav-group')

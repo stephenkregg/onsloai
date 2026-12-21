@@ -62,14 +62,65 @@ $item = static function (string $key, ?bool $active = null) use ($navigation, $n
     return $navRow($entry['href'], $entry['label'], $entry['icon'], $pinKey, null, $active ?? $isActive($entry['href']));
 };
 $modulePane = null;
+// My Apps: every active app (built-ins + AppZone installs). Pages passing $installedApps reuse their list.
+$paneApps = [];
+if ($navigation !== null) {
+    $paneSource = $installedApps ?? (new App\Services\NavigationService(app_db()))->myApps((int) $user['id']);
+    foreach ($paneSource as $app) {
+        $key = (string) ($app['key'] ?? '');
+        if (!empty($app['active']) && (in_array($key, ['wordbase', 'spreadsheets', 'notes'], true) || $key === 'developer' || str_starts_with($key, 'appzone-'))) {
+            $paneApps[] = [
+                'label' => (string) $app['label'],
+                'href' => (string) $app['href'],
+                'launchHref' => (string) ($app['launchHref'] ?? $app['href']),
+                'icon' => (string) $app['icon'],
+                'key' => $key,
+            ];
+        }
+    }
+}
+// The app this page belongs to: its launch path matches, and so does every query value in the launch link
+// (e.g. Notes is /wordbase?view=notes, an uploaded app is /appzone/app?app=9). Most specific match wins.
+$currentAppKey = null;
+$currentAppScore = -1;
+$currentQuery = $_GET;
+foreach ($paneApps as $app) {
+    foreach (array_unique([$app['href'], $app['launchHref']]) as $target) {
+        $targetPath = (string) parse_url($target, PHP_URL_PATH);
+        parse_str((string) parse_url($target, PHP_URL_QUERY), $targetQuery);
+        if ($targetPath === '/appzone/app') {
+            $alsoPaths = ['/appzone/app', '/appzone/document'];
+        } else {
+            $alsoPaths = [$targetPath];
+        }
+        if (!in_array($currentPath, $alsoPaths, true)) {
+            continue;
+        }
+        $matches = true;
+        foreach ($targetQuery as $name => $value) {
+            if ((string) ($currentQuery[$name] ?? '') !== (string) $value) {
+                $matches = false;
+            }
+        }
+        if ($targetPath === '/wordbase' && $targetQuery === [] && ($currentQuery['view'] ?? '') === 'notes') {
+            $matches = false; // that's Notes
+        }
+        if ($matches && count($targetQuery) > $currentAppScore) {
+            $currentAppKey = $app['key'];
+            $currentAppScore = count($targetQuery);
+        }
+    }
+}
+$appIsFullscreen = (int) ($appWindowMode ?? 0) === 3;
 if ($navigation !== null) {
     $moduleKey = match (true) {
         str_starts_with($currentPath, '/messenger') => 'messenger',
         $currentPath === '/calendar' => 'calendar',
         $currentPath === '/contacts' => 'contacts',
         $currentPath === '/storage' => 'storage',
-        in_array($currentPath, ['/apps', '/appzone'], true) => 'apps',
-        $currentPath === '/appzone/app' && (int) ($appWindowMode ?? 1) === 2 => 'apps',
+        $currentPath === '/apps' || str_starts_with($currentPath, '/apps/') => 'apps',
+        $currentAppKey !== null || in_array($currentPath, ['/appzone/app', '/appzone/document'], true) => 'apps',
+        $currentPath === '/appzone' || str_starts_with($currentPath, '/appzone/') => 'appzone',
         $currentPath === '/help' || str_starts_with($currentPath, '/help/') => 'help',
         in_array($currentPath, ['/settings', '/settings/team', '/billing', '/profile', '/upgrade', '/account'], true) || str_starts_with($currentPath, '/account/') => 'settings',
         $currentPath === '/team' => 'team',
@@ -130,10 +181,30 @@ if ($navigation !== null) {
                 'count' => '(' . ($teamSummary['memberCount'] ?? 0) . '/' . ($teamSummary['seatLimit'] ?? 0) . ')',
             ],
         ]],
-        'appzone' => ['label' => 'AppZone', 'icon' => 'appzone', 'links' => [
-            ['label' => 'Browse apps', 'href' => '/appzone', 'icon' => 'appzone'],
-            ['label' => 'Your apps', 'href' => '/apps', 'icon' => 'apps'],
-        ]],
+        'appzone' => ['label' => 'AppZone', 'icon' => 'appzone', 'links' => (static function () use ($currentPath): array {
+            $sort = is_string($_GET['sort'] ?? null) ? $_GET['sort'] : 'top';
+            $price = is_string($_GET['price'] ?? null) ? $_GET['price'] : 'all';
+            $onStore = $currentPath === '/appzone';
+            $links = [];
+            foreach ([
+                ['For you', 'top', 'all', 'star'],
+                ['Top charts', 'viewed', 'all', 'appzone'],
+                ['Most purchased', 'purchased', 'all', 'billing'],
+                ['Free apps', 'top', 'free', 'download'],
+                ['Paid apps', 'top', 'paid', 'billing'],
+            ] as [$label, $linkSort, $linkPrice, $iconName]) {
+                $query = http_build_query(array_filter(['sort' => $linkSort === 'top' ? '' : $linkSort, 'price' => $linkPrice === 'all' ? '' : $linkPrice]));
+                $links[] = [
+                    'label' => $label,
+                    'href' => '/appzone' . ($query !== '' ? '?' . $query : ''),
+                    'icon' => $iconName,
+                    'active' => $onStore && $sort === $linkSort && $price === $linkPrice,
+                ];
+            }
+            $links[] = ['label' => 'My Apps', 'href' => '/apps', 'icon' => 'apps'];
+
+            return $links;
+        })()],
         'wordbase' => ['label' => 'Wordbase', 'icon' => 'wordbase', 'links' => [
             ['label' => 'Documents', 'href' => '/wordbase', 'icon' => 'wordbase'],
             ['label' => 'Notes', 'href' => '/wordbase?view=notes', 'icon' => 'note'],
@@ -169,31 +240,17 @@ if ($navigation !== null) {
     }
     $modulePane = $modulePaneConfig[$moduleKey] ?? $modulePaneConfig['assistant'];
     if ($moduleKey === 'apps') {
-        $installedLinks = [];
+        // My Apps stays in the narrow window while the chosen app opens in the big window.
         $modulePane['label'] = 'My Apps';
-        foreach (($installedApps ?? []) as $app) {
-            $key = (string) ($app['key'] ?? '');
-            $isDefaultApp = in_array($key, ['wordbase', 'spreadsheets', 'notes'], true);
-            $isInstalledAppZoneApp = $key === 'developer' || str_starts_with($key, 'appzone-');
-            if (!empty($app['active']) && ($isDefaultApp || $isInstalledAppZoneApp)) {
-                $installedLinks[] = [
-                    'label' => (string) $app['label'],
-                    'href' => (string) $app['href'],
-                    'launchHref' => (string) ($app['launchHref'] ?? $app['href']),
-                    'icon' => (string) $app['icon'],
-                    'key' => $key,
-                ];
-            }
-        }
-        $modulePane['links'] = $installedLinks;
+        $modulePane['links'] = $paneApps;
     }
     if ($moduleKey === 'calendar' && ($calendarSetup ?? null) !== null) {
         $modulePane = null;
     }
     if ($currentPath === '/storage'
-        || ($currentPath === '/appzone/app' && (int) ($appWindowMode ?? 1) !== 2)
+        || ($moduleKey === 'apps' && $appIsFullscreen)
         || in_array($currentPath, ['/media-player', '/image-viewer', '/pdf-viewer'], true)) {
-        // Apps home and Storage fill the big window, so no narrow pane.
+        // Storage and full-screen apps fill the window, so no narrow pane.
         $modulePane = null;
     }
     if ($currentPath === '/assistant' && ($conversation ?? null) === null && ($currentProject ?? null) === null
@@ -218,7 +275,8 @@ if ($navigation !== null) {
                     <?= $navRow('/messenger', 'Messenger', 'mail-new', null, null, $isActive('/messenger')) ?>
                     <?= $navRow('/calendar', 'Calander', 'calendar', null, null, $isActive('/calendar')) ?>
                     <?= $navRow('/contacts', 'Contacts', 'contacts', null, null, $isActive('/contacts')) ?>
-                    <?= $navRow('/apps', 'Apps', 'apps', null, null, $isActive('/apps') || $currentPath === '/appzone') ?>
+                    <?= $navRow('/apps', 'Apps', 'apps', null, null, ($moduleKey ?? '') === 'apps') ?>
+                    <?= $navRow('/appzone', 'AppZone', 'appzone', null, null, ($moduleKey ?? '') === 'appzone') ?>
                     <?= $navRow('/storage', 'Storage', 'storage', null, null, $isActive('/storage')) ?>
                     <?= $item('team') ?>
                     <?php if (!$user['is_admin']): ?>
@@ -506,8 +564,9 @@ if ($navigation !== null) {
                     <nav class="module-pane-nav" aria-label="<?= e($modulePane['label']) ?> links"<?= $moduleKey === 'apps' ? ' data-pane-app-list' : '' ?>>
                         <?php foreach ($modulePane['links'] as $moduleLink): ?>
                             <?php if ($moduleKey === 'apps'): ?>
-                                <div class="module-pane-app-row" data-pane-app-row data-name="<?= e(mb_strtolower($moduleLink['label'])) ?>">
-                                    <a class="module-pane-link" href="<?= e($moduleLink['launchHref']) ?>" title="Launch <?= e($moduleLink['label']) ?>">
+                                <?php $isOpenApp = $moduleLink['key'] === $currentAppKey; ?>
+                                <div class="module-pane-app-row<?= $isOpenApp ? ' is-open' : '' ?>" data-pane-app-row data-name="<?= e(mb_strtolower($moduleLink['label'])) ?>">
+                                    <a class="module-pane-link<?= $isOpenApp ? ' active' : '' ?>" href="<?= e($moduleLink['launchHref']) ?>" title="Launch <?= e($moduleLink['label']) ?>"<?= $isOpenApp ? ' aria-current="page"' : '' ?>>
                                         <?= icon_tile($moduleLink['icon'], 'sm') ?>
                                         <span class="module-pane-link-label"><?= e($moduleLink['label']) ?></span>
                                     </a>
