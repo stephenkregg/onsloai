@@ -747,7 +747,8 @@ assertTrue(
     'A paid Host Member must see their included team seats.'
 );
 $teamService->createTeam((int) $user['id']);
-$teamService->invite((int) $user['id'], $teamInvitee['email']);
+$inviteEmailStatus = $teamService->invite((int) $user['id'], $teamInvitee['email']);
+assertTrue($inviteEmailStatus === 'email not set up' || $inviteEmailStatus === 'sent' || str_starts_with($inviteEmailStatus, 'failed') || str_starts_with($inviteEmailStatus, 'not sent'), 'Email invitations must report whether the invite email was sent.');
 $teamInvitationId = (int) $pdo->query(
     "SELECT id FROM team_invitations WHERE email = 'team.member@example.com'"
 )->fetchColumn();

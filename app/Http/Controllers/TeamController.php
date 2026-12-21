@@ -46,11 +46,15 @@ final class TeamController
         }
 
         try {
-            (new TeamService(app_db()))->invite(
+            $emailStatus = (new TeamService(app_db()))->invite(
                 (int) $user['id'],
                 is_string($_POST['email'] ?? null) ? $_POST['email'] : ''
             );
-            set_flash_message('success', 'Invitation created. The invitee can accept it from Team after signing in with that email.');
+            set_flash_message('success', match (true) {
+                $emailStatus === 'sent' => 'Invitation sent by email. They can accept it from Team after signing in with that address.',
+                $emailStatus === 'email not set up' => 'Invitation created, but no email went out because email sending isn\'t set up yet (Super Admin → Settings → API Keys → Resend). They can still accept it from Team after signing in with that address.',
+                default => 'Invitation created, but the email could not be sent (' . $emailStatus . '). They can still accept it from Team after signing in with that address.',
+            });
         } catch (\InvalidArgumentException $exception) {
             set_flash_message('error', $exception->getMessage());
         }
