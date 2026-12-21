@@ -239,6 +239,17 @@ if ($navigation !== null) {
         // My Apps stays in the narrow window while the chosen app opens in the big window.
         $modulePane['label'] = 'My Apps';
         $modulePane['links'] = $paneApps;
+        // While an app is open, the narrow window's heading shows that app's icon and name.
+        foreach ($paneApps as $openApp) {
+            if ($openApp['key'] === $currentAppKey) {
+                $modulePane['label'] = $openApp['label'];
+                $modulePane['icon'] = $openApp['icon'];
+                $modulePane['openApp'] = true;
+                if (isset($package['icon_path']) && in_array($currentPath, ['/appzone/app', '/appzone/document'], true)) {
+                    $modulePane['image'] = appzone_image_url($package['icon_path']); // an uploaded app's own icon
+                }
+            }
+        }
     }
     if ($moduleKey === 'calendar' && ($calendarSetup ?? null) !== null) {
         $modulePane = null;
@@ -305,8 +316,12 @@ if ($navigation !== null) {
         <?php if ($modulePane !== null): ?>
             <aside class="module-pane module-pane-<?= e($moduleKey) ?>" id="app-module-pane" aria-label="<?= e($modulePane['label']) ?> navigation">
                 <button class="module-pane-toggle" type="button" data-module-pane-toggle aria-controls="app-module-pane" aria-expanded="true" aria-label="Collapse window to icons" title="Collapse to icons"><?= $icon('sidebar') ?></button>
-                <div class="module-pane-identity">
-                    <?= icon_tile($modulePane['icon'], 'lg') ?>
+                <div class="module-pane-identity<?= !empty($modulePane['openApp']) ? ' is-open-app' : '' ?>">
+                    <?php if (isset($modulePane['image'])): ?>
+                        <img class="module-pane-app-image" src="<?= e($modulePane['image']) ?>" alt="" width="72" height="72">
+                    <?php else: ?>
+                        <?= icon_tile($modulePane['icon'], 'lg') ?>
+                    <?php endif; ?>
                     <h2><?= e($modulePane['label']) ?></h2>
                     <?php if (isset($modulePane['subtitle'])): ?><p class="module-pane-subtitle"><?= e($modulePane['subtitle']) ?></p><?php endif; ?>
                 </div>

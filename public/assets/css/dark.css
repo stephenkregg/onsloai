@@ -1407,6 +1407,7 @@ html[data-theme="dark"][data-theme="light"] body .sidebar .sidebar-brand img.sid
 html[data-theme="dark"] .mobile-brand { text-decoration: none; }
 html[data-theme="dark"][data-theme="light"] .mobile-brand img.mobile-logo { background: #000000; }
 }
+html[data-theme="dark"] .module-pane-apps .module-pane-identity.is-open-app > .icon-tile { background: var(--tile, #2563eb); color: #ffffff; }
 
 html[data-theme="dark"] {
     color-scheme: dark;
